@@ -34,8 +34,6 @@
       localAPIEndpoint:
         advertiseAddress: {{ node_ip }}
         bindPort: {{ api_server_port }}
-      nodeRegistration:
-        name: {{ inventory_hostname }}
   no_log: true
 
 # The join command is the one kubeadm output that carries the CA cert hash, the token is
