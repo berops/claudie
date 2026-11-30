@@ -11,6 +11,13 @@ spec:
       secretRef:
         name: hetzner-secret
         namespace: e2e-secrets
+    - name: aws-1
+      providerType: aws
+      templatesRef:
+        name: claudie-default-templates
+      secretRef:
+        name: aws-secret
+        namespace: e2e-secrets
   nodePools:
     dynamic:
       - name: htz-ctrl-a
@@ -21,14 +28,14 @@ spec:
         count: 1
         serverType: cpx22
         image: ubuntu-24.04
-      - name: htz-ctrl-b
+      - name: aws-ctrl-b
         providerSpec:
-          name: hetzner-1
-          region: nbg1
-          zone: nbg1-dc3
+          name: aws-1
+          region: eu-north-1
+          zone: eu-north-1a
         count: 1
-        serverType: cpx22
-        image: ubuntu-24.04
+        serverType: t3.medium
+        image: ami-08eb150f611ca277f
       - name: htz-cmpt-nodes
         providerSpec:
           name: hetzner-1
@@ -49,6 +56,6 @@ spec:
         pools:
           control:
             - htz-ctrl-a
-            - htz-ctrl-b
+            - aws-ctrl-b
           compute:
             - htz-cmpt-nodes
