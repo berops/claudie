@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -35,19 +36,29 @@ type (
 	// needed from the output of the `etcdctl member list`
 	// command, ignoring others.
 	etcdMemberList struct {
-		Members []struct {
-			// Hex encoded id of the member within etcd.
-			Id string
+		Members []etcdMember
+	}
 
-			// Name of the node within the cluster.
-			Name string
-		}
+	// etcdMember is a single member of an [etcdMemberList].
+	etcdMember struct {
+		// Hex encoded id of the member within etcd.
+		Id string
+
+		// Name of the node within the cluster. Empty for a learner
+		// member that was added but whose etcd never started.
+		Name string
+
+		// Peer URLs of the member, e.g. https://10.0.0.5:2380.
+		PeerURLs []string `json:"peerURLs"`
 	}
 
 	NodeInfo struct {
 		Fullname string
 		K8sName  string
-		Ep       clusters.NodeEndpoint
+		// Private IP of the node, used to match its etcd member by peer URL
+		// when the member has no name yet. May be empty.
+		Private string
+		Ep      clusters.NodeEndpoint
 	}
 
 	Deleter struct {
@@ -122,7 +133,7 @@ func (d *Deleter) DeleteNodes(logger zerolog.Logger) error {
 				Warn().
 				Msgf("Node with name %s not found in cluster", master.K8sName)
 			// A missing Node object does not mean the etcd member is gone (e.g. kubectl delete node).
-			if err := d.deleteFromEtcd(logger, kubectl, master.K8sName); err != nil {
+			if err := d.deleteFromEtcd(logger, kubectl, master); err != nil {
 				return fmt.Errorf("error while deleting nodes from etcd: %w", err)
 			}
 			continue
@@ -183,7 +194,7 @@ func (d *Deleter) DeleteNodes(logger zerolog.Logger) error {
 		}
 
 		// delete master nodes from etcd
-		if err := d.deleteFromEtcd(logger, kubectl, master.K8sName); err != nil {
+		if err := d.deleteFromEtcd(logger, kubectl, master); err != nil {
 			return fmt.Errorf("error while deleting nodes from etcd: %w", err)
 		}
 
@@ -304,7 +315,7 @@ func (d *Deleter) deleteNodesByName(logger zerolog.Logger, kc kubectl.Kubectl, n
 
 // deleteFromEtcd function deletes members of the etcd cluster. This needs to be done in order to prevent any data corruption in etcd
 // return nil if successful, error otherwise
-func (d *Deleter) deleteFromEtcd(logger zerolog.Logger, kc kubectl.Kubectl, k8snode string) error {
+func (d *Deleter) deleteFromEtcd(logger zerolog.Logger, kc kubectl.Kubectl, node NodeInfo) error {
 	etcdPods, err := getEtcdPodNames(kc, d.controlNode)
 	if err != nil {
 		return fmt.Errorf("cannot find etcd pods in cluster: %w", err)
@@ -315,27 +326,44 @@ func (d *Deleter) deleteFromEtcd(logger zerolog.Logger, kc kubectl.Kubectl, k8sn
 		return fmt.Errorf("cannot find etcd members in cluster: %w", err)
 	}
 
-	found := false
-
-	for _, member := range etcd.Members {
-		if k8snode == member.Name {
-			found = true
-			logger.Debug().Msgf("Deleting etcd member %s, with hash %s", member.Name, member.Id)
-
-			etcdctlCmd := fmt.Sprintf("member remove %s", member.Id)
-			if _, err := kc.KubectlExecEtcd(etcdPods[0], etcdctlCmd); err != nil {
-				return fmt.Errorf("error while executing \"etcdctl member remove\" on node %s, cluster: %w", member.Name, err)
-			}
-
-			break
-		}
+	member, found := findEtcdMember(etcd, node)
+	if !found {
+		logger.Warn().Msgf("%v is not a member of etcd, ignoring", node.K8sName)
+		return nil
 	}
 
-	if !found {
-		logger.Warn().Msgf("%v is not a member of etcd, ignoring", k8snode)
+	logger.Debug().Msgf("Deleting etcd member %q, with hash %s", member.Name, member.Id)
+
+	etcdctlCmd := fmt.Sprintf("member remove %s", member.Id)
+	if _, err := kc.KubectlExecEtcd(etcdPods[0], etcdctlCmd); err != nil {
+		return fmt.Errorf("error while executing \"etcdctl member remove\" on node %s, cluster: %w", node.K8sName, err)
 	}
 
 	return nil
+}
+
+// findEtcdMember returns the etcd member that belongs to the node. A member is
+// matched by its name, or by the host of one of its peer URLs being the private
+// IP of the node. The second form is needed for a learner that was added by
+// kubeadm but whose etcd never started, as such a member has no name.
+func findEtcdMember(list etcdMemberList, node NodeInfo) (etcdMember, bool) {
+	for _, member := range list.Members {
+		if node.K8sName == member.Name {
+			return member, true
+		}
+
+		if node.Private == "" {
+			continue
+		}
+
+		for _, raw := range member.PeerURLs {
+			if u, err := url.Parse(raw); err == nil && u.Hostname() == node.Private {
+				return member, true
+			}
+		}
+	}
+
+	return etcdMember{}, false
 }
 
 // getEtcdPodNames returns slice of strings containing all etcd pod names
