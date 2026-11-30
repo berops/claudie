@@ -278,7 +278,7 @@ spec:
   kubernetes:
     clusters:
       - name: conformance-test-cluster
-        version: "1.36.0"
+        version: "1.36.7"
         network: 192.168.2.0/24
         installationProxy:
           mode: "on"
@@ -305,8 +305,8 @@ spec:
         port: 6443
         targetPort: 6443
         targetPools:
-          - htz-ctrl-nodes
           - gcp-ctrl-nodes
+          - htz-ctrl-nodes
           - oci-ctrl-nodes
           - aws-ctrl-nodes
           - azr-ctrl-nodes
