@@ -14,6 +14,13 @@ nodeRegistration:
   kubeletExtraArgs:
     - name: node-ip
       value: {{ node_ip }}
+{% if join_as_control_plane and node_taints is defined %}
+{% set taints = node_taints | from_json if node_taints is string else node_taints %}
+{% if taints %}
+    - name: register-with-taints
+      value: "{% for t in taints %}{{ t.key }}{% if t.get('value') %}={{ t.value }}{% endif %}:{{ t.effect }}{{ '' if loop.last else ',' }}{% endfor %}"
+{% endif %}
+{% endif %}
 {% if join_as_control_plane %}
 controlPlane:
   localAPIEndpoint:
