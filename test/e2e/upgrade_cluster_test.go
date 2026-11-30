@@ -28,7 +28,7 @@ func TestUpgradeCluster(t *testing.T) {
 		// kube-apiserver, kube-controller-manager and kube-scheduler on each control node.
 		expectedControlPlanePodCount = 3 * controlNodeCount
 		upgradeFromVersion           = "v1.35.0"
-		upgradeToVersion             = "v1.36.0"
+		upgradeToVersion             = "v1.36.7"
 	)
 
 	namespace := claudieNamespace(t)
