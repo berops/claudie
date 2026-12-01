@@ -486,20 +486,20 @@ func ConvertToGRPCClusterState(cluster *ClusterState) (*spec.ClusterState, error
 		State:    ConvertToGRPCWorkflow(cluster.State),
 		InFlight: i,
 		Counters: &spec.Counters{
-			K8SNodePoolScaleUpFailed:  maps.Clone(cluster.Counters.K8sNodePoolScaleUpFailed),
-			K8SNodePoolAddNodesFailed: maps.Clone(cluster.Counters.K8sNodePoolAddNodesFailed),
-			LbNodePoolAddNodesFailed:  maps.Clone(cluster.Counters.LbNodePoolAddNodesFailed),
+			K8SAutoscaledNodePoolScaleUpFailed:     maps.Clone(cluster.Counters.K8sAutoscaledNodePoolScaleUpFailed),
+			K8SNodePoolConsecutiveAddNodesFailures: maps.Clone(cluster.Counters.K8sNodePoolConsecutiveAddNodesFailures),
+			LbNodePoolConsecutiveAddNodesFailures:  maps.Clone(cluster.Counters.LbNodePoolConsecutiveAddNodesFailures),
 		},
 	}
 
-	if out.Counters.K8SNodePoolScaleUpFailed == nil {
-		out.Counters.K8SNodePoolScaleUpFailed = make(map[string]int64)
+	if out.Counters.K8SAutoscaledNodePoolScaleUpFailed == nil {
+		out.Counters.K8SAutoscaledNodePoolScaleUpFailed = make(map[string]int64)
 	}
-	if out.Counters.K8SNodePoolAddNodesFailed == nil {
-		out.Counters.K8SNodePoolAddNodesFailed = make(map[string]int64)
+	if out.Counters.K8SNodePoolConsecutiveAddNodesFailures == nil {
+		out.Counters.K8SNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
 	}
-	if out.Counters.LbNodePoolAddNodesFailed == nil {
-		out.Counters.LbNodePoolAddNodesFailed = make(map[string]int64)
+	if out.Counters.LbNodePoolConsecutiveAddNodesFailures == nil {
+		out.Counters.LbNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
 	}
 
 	return &out, nil
@@ -521,20 +521,20 @@ func ConvertFromGRPCClusterState(cluster *spec.ClusterState) (*ClusterState, err
 		InFlight: task,
 		State:    ConvertFromGRPCWorkflow(cluster.State),
 		Counters: Counters{
-			K8sNodePoolScaleUpFailed:  maps.Clone(cluster.GetCounters().GetK8SNodePoolScaleUpFailed()),
-			K8sNodePoolAddNodesFailed: maps.Clone(cluster.GetCounters().GetK8SNodePoolAddNodesFailed()),
-			LbNodePoolAddNodesFailed:  maps.Clone(cluster.GetCounters().GetLbNodePoolAddNodesFailed()),
+			K8sAutoscaledNodePoolScaleUpFailed:     maps.Clone(cluster.GetCounters().GetK8SAutoscaledNodePoolScaleUpFailed()),
+			K8sNodePoolConsecutiveAddNodesFailures: maps.Clone(cluster.GetCounters().GetK8SNodePoolConsecutiveAddNodesFailures()),
+			LbNodePoolConsecutiveAddNodesFailures:  maps.Clone(cluster.GetCounters().GetLbNodePoolConsecutiveAddNodesFailures()),
 		},
 	}
 
-	if out.Counters.K8sNodePoolScaleUpFailed == nil {
-		out.Counters.K8sNodePoolScaleUpFailed = make(map[string]int64)
+	if out.Counters.K8sAutoscaledNodePoolScaleUpFailed == nil {
+		out.Counters.K8sAutoscaledNodePoolScaleUpFailed = make(map[string]int64)
 	}
-	if out.Counters.K8sNodePoolAddNodesFailed == nil {
-		out.Counters.K8sNodePoolAddNodesFailed = make(map[string]int64)
+	if out.Counters.K8sNodePoolConsecutiveAddNodesFailures == nil {
+		out.Counters.K8sNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
 	}
-	if out.Counters.LbNodePoolAddNodesFailed == nil {
-		out.Counters.LbNodePoolAddNodesFailed = make(map[string]int64)
+	if out.Counters.LbNodePoolConsecutiveAddNodesFailures == nil {
+		out.Counters.LbNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
 	}
 
 	return &out, nil

@@ -65,25 +65,25 @@ func addedLoadBalancerNodes(handle, nodepool string) *spec.Update_AddedLoadBalan
 
 func TestPopulateTaskErrorCounters(t *testing.T) {
 	tests := []struct {
-		name        string
-		task        *spec.Task
-		wantScaleUp map[string]int64
-		wantK8s     map[string]int64
-		wantLb      map[string]int64
+		name                  string
+		task                  *spec.Task
+		wantAutoscaledScaleUp map[string]int64
+		wantK8s               map[string]int64
+		wantLb                map[string]int64
 	}{
 		{
-			name:        "fixed size nodepool fails in terraformer",
-			task:        updateTask([]*spec.NodePool{namedNodePool("np", false)}, tfAddExistingK8sNodes("np")),
-			wantScaleUp: map[string]int64{},
-			wantK8s:     map[string]int64{"np": 1},
-			wantLb:      map[string]int64{},
+			name:                  "fixed size nodepool fails in terraformer",
+			task:                  updateTask([]*spec.NodePool{namedNodePool("np", false)}, tfAddExistingK8sNodes("np")),
+			wantAutoscaledScaleUp: map[string]int64{},
+			wantK8s:               map[string]int64{"np": 1},
+			wantLb:                map[string]int64{},
 		},
 		{
-			name:        "autoscaled nodepool fails in terraformer",
-			task:        updateTask([]*spec.NodePool{namedNodePool("np", true)}, tfAddExistingK8sNodes("np")),
-			wantScaleUp: map[string]int64{"np": 1},
-			wantK8s:     map[string]int64{"np": 1},
-			wantLb:      map[string]int64{},
+			name:                  "autoscaled nodepool fails in terraformer",
+			task:                  updateTask([]*spec.NodePool{namedNodePool("np", true)}, tfAddExistingK8sNodes("np")),
+			wantAutoscaledScaleUp: map[string]int64{"np": 1},
+			wantK8s:               map[string]int64{"np": 1},
+			wantLb:                map[string]int64{},
 		},
 		{
 			name: "new nodepool fails in terraformer",
@@ -92,16 +92,16 @@ func TestPopulateTaskErrorCounters(t *testing.T) {
 					Nodepool: namedNodePool("new-np", false),
 				}},
 			}}),
-			wantScaleUp: map[string]int64{},
-			wantK8s:     map[string]int64{"new-np": 1},
-			wantLb:      map[string]int64{},
+			wantAutoscaledScaleUp: map[string]int64{},
+			wantK8s:               map[string]int64{"new-np": 1},
+			wantLb:                map[string]int64{},
 		},
 		{
-			name:        "fixed size nodepool fails after terraformer",
-			task:        updateTask([]*spec.NodePool{namedNodePool("np", false)}, addedK8sNodes("np")),
-			wantScaleUp: map[string]int64{},
-			wantK8s:     map[string]int64{"np": 1},
-			wantLb:      map[string]int64{},
+			name:                  "fixed size nodepool fails after terraformer",
+			task:                  updateTask([]*spec.NodePool{namedNodePool("np", false)}, addedK8sNodes("np")),
+			wantAutoscaledScaleUp: map[string]int64{},
+			wantK8s:               map[string]int64{"np": 1},
+			wantLb:                map[string]int64{},
 		},
 		{
 			name: "loadbalancer nodepool fails in terraformer",
@@ -112,16 +112,16 @@ func TestPopulateTaskErrorCounters(t *testing.T) {
 					Nodes:    []*spec.Node{{Name: "node-1"}},
 				}},
 			}}),
-			wantScaleUp: map[string]int64{},
-			wantK8s:     map[string]int64{},
-			wantLb:      map[string]int64{"lb/np": 1},
+			wantAutoscaledScaleUp: map[string]int64{},
+			wantK8s:               map[string]int64{},
+			wantLb:                map[string]int64{"lb/np": 1},
 		},
 		{
-			name:        "loadbalancer nodepool fails after terraformer",
-			task:        updateTask(nil, addedLoadBalancerNodes("lb", "np")),
-			wantScaleUp: map[string]int64{},
-			wantK8s:     map[string]int64{},
-			wantLb:      map[string]int64{"lb/np": 1},
+			name:                  "loadbalancer nodepool fails after terraformer",
+			task:                  updateTask(nil, addedLoadBalancerNodes("lb", "np")),
+			wantAutoscaledScaleUp: map[string]int64{},
+			wantK8s:               map[string]int64{},
+			wantLb:                map[string]int64{"lb/np": 1},
 		},
 	}
 
@@ -130,20 +130,20 @@ func TestPopulateTaskErrorCounters(t *testing.T) {
 			var counters store.Counters
 			PopulateTaskErrorCounters(tt.task, &counters)
 
-			if got := counters.K8sNodePoolScaleUpFailed; !maps.Equal(got, tt.wantScaleUp) {
-				t.Errorf("K8sNodePoolScaleUpFailed = %v, want %v", got, tt.wantScaleUp)
+			if got := counters.K8sAutoscaledNodePoolScaleUpFailed; !maps.Equal(got, tt.wantAutoscaledScaleUp) {
+				t.Errorf("K8sAutoscaledNodePoolScaleUpFailed = %v, want %v", got, tt.wantAutoscaledScaleUp)
 			}
-			if got := counters.K8sNodePoolAddNodesFailed; !maps.Equal(got, tt.wantK8s) {
-				t.Errorf("K8sNodePoolAddNodesFailed = %v, want %v", got, tt.wantK8s)
+			if got := counters.K8sNodePoolConsecutiveAddNodesFailures; !maps.Equal(got, tt.wantK8s) {
+				t.Errorf("K8sNodePoolConsecutiveAddNodesFailures = %v, want %v", got, tt.wantK8s)
 			}
-			if got := counters.LbNodePoolAddNodesFailed; !maps.Equal(got, tt.wantLb) {
-				t.Errorf("LbNodePoolAddNodesFailed = %v, want %v", got, tt.wantLb)
+			if got := counters.LbNodePoolConsecutiveAddNodesFailures; !maps.Equal(got, tt.wantLb) {
+				t.Errorf("LbNodePoolConsecutiveAddNodesFailures = %v, want %v", got, tt.wantLb)
 			}
 		})
 	}
 }
 
-func TestPopulateTaskSuccessCountersClearsAddNodesFailed(t *testing.T) {
+func TestPopulateTaskSuccessCountersClearsConsecutiveAddNodesFailures(t *testing.T) {
 	nps := []*spec.NodePool{namedNodePool("np", false), namedNodePool("other", false)}
 	var counters store.Counters
 
@@ -152,25 +152,25 @@ func TestPopulateTaskSuccessCountersClearsAddNodesFailed(t *testing.T) {
 	PopulateTaskErrorCounters(updateTask(nps, tfAddExistingK8sNodes("other")), &counters)
 	PopulateTaskErrorCounters(updateTask(nil, addedLoadBalancerNodes("lb", "np")), &counters)
 
-	if got, want := counters.K8sNodePoolAddNodesFailed["np"], int64(2); got != want {
-		t.Fatalf("K8sNodePoolAddNodesFailed[np] after two failures = %v, want %v", got, want)
+	if got, want := counters.K8sNodePoolConsecutiveAddNodesFailures["np"], int64(2); got != want {
+		t.Fatalf("K8sNodePoolConsecutiveAddNodesFailures[np] after two failures = %v, want %v", got, want)
 	}
 
 	PopulateTaskSuccessCounters(updateTask(nps, addedK8sNodes("np")), &counters)
 	PopulateTaskSuccessCounters(updateTask(nil, addedLoadBalancerNodes("lb", "np")), &counters)
 
-	if got, want := counters.K8sNodePoolAddNodesFailed, map[string]int64{"other": 1}; !maps.Equal(got, want) {
-		t.Errorf("K8sNodePoolAddNodesFailed after success = %v, want %v", got, want)
+	if got, want := counters.K8sNodePoolConsecutiveAddNodesFailures, map[string]int64{"other": 1}; !maps.Equal(got, want) {
+		t.Errorf("K8sNodePoolConsecutiveAddNodesFailures after success = %v, want %v", got, want)
 	}
-	if got := counters.LbNodePoolAddNodesFailed; len(got) != 0 {
-		t.Errorf("LbNodePoolAddNodesFailed after success = %v, want empty", got)
+	if got := counters.LbNodePoolConsecutiveAddNodesFailures; len(got) != 0 {
+		t.Errorf("LbNodePoolConsecutiveAddNodesFailures after success = %v, want empty", got)
 	}
 }
 
 func TestPopulateTaskSuccessCountersClearsDeletedNodePools(t *testing.T) {
 	counters := store.Counters{
-		K8sNodePoolAddNodesFailed: map[string]int64{"np": 3},
-		LbNodePoolAddNodesFailed:  map[string]int64{"lb/np": 2},
+		K8sNodePoolConsecutiveAddNodesFailures: map[string]int64{"np": 3},
+		LbNodePoolConsecutiveAddNodesFailures:  map[string]int64{"lb/np": 2},
 	}
 
 	PopulateTaskSuccessCounters(updateTask(nil, &spec.Update_DeletedK8SNodes_{DeletedK8SNodes: &spec.Update_DeletedK8SNodes{
@@ -185,11 +185,11 @@ func TestPopulateTaskSuccessCountersClearsDeletedNodePools(t *testing.T) {
 		}},
 	}}), &counters)
 
-	if got := counters.K8sNodePoolAddNodesFailed; len(got) != 0 {
-		t.Errorf("K8sNodePoolAddNodesFailed after nodepool deletion = %v, want empty", got)
+	if got := counters.K8sNodePoolConsecutiveAddNodesFailures; len(got) != 0 {
+		t.Errorf("K8sNodePoolConsecutiveAddNodesFailures after nodepool deletion = %v, want empty", got)
 	}
-	if got := counters.LbNodePoolAddNodesFailed; len(got) != 0 {
-		t.Errorf("LbNodePoolAddNodesFailed after nodepool deletion = %v, want empty", got)
+	if got := counters.LbNodePoolConsecutiveAddNodesFailures; len(got) != 0 {
+		t.Errorf("LbNodePoolConsecutiveAddNodesFailures after nodepool deletion = %v, want empty", got)
 	}
 }
 
@@ -201,40 +201,40 @@ func prunedCountersState() *spec.Clusters {
 	}
 }
 
-func TestPruneAddNodesFailedCountersRemovesNodePoolsMissingFromCurrentState(t *testing.T) {
+func TestPruneConsecutiveAddNodesFailuresRemovesNodePoolsMissingFromCurrentState(t *testing.T) {
 	counters := &spec.Counters{
-		K8SNodePoolAddNodesFailed: map[string]int64{"np": 2, "removed-np": 1},
-		LbNodePoolAddNodesFailed: map[string]int64{
+		K8SNodePoolConsecutiveAddNodesFailures: map[string]int64{"np": 2, "removed-np": 1},
+		LbNodePoolConsecutiveAddNodesFailures: map[string]int64{
 			LBNodePoolCounterKey("lb-abc", "lb-np"):      3,
 			LBNodePoolCounterKey("lb-abc", "removed-np"): 1,
 			LBNodePoolCounterKey("removed-lb", "lb-np"):  1,
 		},
 	}
 
-	if pruned := pruneAddNodesFailedCounters(counters, prunedCountersState()); !pruned {
-		t.Errorf("pruneAddNodesFailedCounters() = %v, want true when entries are removed", pruned)
+	if pruned := pruneConsecutiveAddNodesFailures(counters, prunedCountersState()); !pruned {
+		t.Errorf("pruneConsecutiveAddNodesFailures() = %v, want true when entries are removed", pruned)
 	}
-	if got, want := counters.K8SNodePoolAddNodesFailed, map[string]int64{"np": 2}; !maps.Equal(got, want) {
-		t.Errorf("K8SNodePoolAddNodesFailed after prune = %v, want %v", got, want)
+	if got, want := counters.K8SNodePoolConsecutiveAddNodesFailures, map[string]int64{"np": 2}; !maps.Equal(got, want) {
+		t.Errorf("K8SNodePoolConsecutiveAddNodesFailures after prune = %v, want %v", got, want)
 	}
-	if got, want := counters.LbNodePoolAddNodesFailed, map[string]int64{"lb-abc/lb-np": 3}; !maps.Equal(got, want) {
-		t.Errorf("LbNodePoolAddNodesFailed after prune = %v, want %v", got, want)
+	if got, want := counters.LbNodePoolConsecutiveAddNodesFailures, map[string]int64{"lb-abc/lb-np": 3}; !maps.Equal(got, want) {
+		t.Errorf("LbNodePoolConsecutiveAddNodesFailures after prune = %v, want %v", got, want)
 	}
 }
 
-func TestPruneAddNodesFailedCountersReportsNoChangeWhenAllPresent(t *testing.T) {
+func TestPruneConsecutiveAddNodesFailuresReportsNoChangeWhenAllPresent(t *testing.T) {
 	counters := &spec.Counters{
-		K8SNodePoolAddNodesFailed: map[string]int64{"np": 2},
-		LbNodePoolAddNodesFailed:  map[string]int64{LBNodePoolCounterKey("lb-abc", "lb-np"): 3},
+		K8SNodePoolConsecutiveAddNodesFailures: map[string]int64{"np": 2},
+		LbNodePoolConsecutiveAddNodesFailures:  map[string]int64{LBNodePoolCounterKey("lb-abc", "lb-np"): 3},
 	}
 
-	if pruned := pruneAddNodesFailedCounters(counters, prunedCountersState()); pruned {
-		t.Errorf("pruneAddNodesFailedCounters() = %v, want false when every nodepool is present", pruned)
+	if pruned := pruneConsecutiveAddNodesFailures(counters, prunedCountersState()); pruned {
+		t.Errorf("pruneConsecutiveAddNodesFailures() = %v, want false when every nodepool is present", pruned)
 	}
 }
 
-func TestPruneAddNodesFailedCountersHandlesNilCounters(t *testing.T) {
-	if pruned := pruneAddNodesFailedCounters(nil, nil); pruned {
-		t.Errorf("pruneAddNodesFailedCounters(nil, nil) = %v, want false", pruned)
+func TestPruneConsecutiveAddNodesFailuresHandlesNilCounters(t *testing.T) {
+	if pruned := pruneConsecutiveAddNodesFailures(nil, nil); pruned {
+		t.Errorf("pruneConsecutiveAddNodesFailures(nil, nil) = %v, want false", pruned)
 	}
 }

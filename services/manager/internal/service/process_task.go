@@ -490,14 +490,14 @@ func propagateInFlightState(state *store.ClusterState) error {
 func LBNodePoolCounterKey(handle, nodepool string) string { return handle + "/" + nodepool }
 
 func initCounters(counters *store.Counters) {
-	if counters.K8sNodePoolScaleUpFailed == nil {
-		counters.K8sNodePoolScaleUpFailed = make(map[string]int64)
+	if counters.K8sAutoscaledNodePoolScaleUpFailed == nil {
+		counters.K8sAutoscaledNodePoolScaleUpFailed = make(map[string]int64)
 	}
-	if counters.K8sNodePoolAddNodesFailed == nil {
-		counters.K8sNodePoolAddNodesFailed = make(map[string]int64)
+	if counters.K8sNodePoolConsecutiveAddNodesFailures == nil {
+		counters.K8sNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
 	}
-	if counters.LbNodePoolAddNodesFailed == nil {
-		counters.LbNodePoolAddNodesFailed = make(map[string]int64)
+	if counters.LbNodePoolConsecutiveAddNodesFailures == nil {
+		counters.LbNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
 	}
 }
 
@@ -516,13 +516,13 @@ func PopulateTaskErrorCounters(task *spec.Task, counters *store.Counters) {
 		case *spec.Update_TerraformerAddK8SNodes_Existing_:
 			np := nodepools.FindByName(kind.Existing.Nodepool, update.State.K8S.ClusterInfo.NodePools)
 			if nodepools.IsAutoscaled(np) && len(kind.Existing.Nodes) > 0 {
-				counters.K8sNodePoolScaleUpFailed[kind.Existing.Nodepool] += 1
+				counters.K8sAutoscaledNodePoolScaleUpFailed[kind.Existing.Nodepool] += 1
 			}
 			if len(kind.Existing.Nodes) > 0 {
-				counters.K8sNodePoolAddNodesFailed[kind.Existing.Nodepool] += 1
+				counters.K8sNodePoolConsecutiveAddNodesFailures[kind.Existing.Nodepool] += 1
 			}
 		case *spec.Update_TerraformerAddK8SNodes_New_:
-			counters.K8sNodePoolAddNodesFailed[kind.New.GetNodepool().GetName()] += 1
+			counters.K8sNodePoolConsecutiveAddNodesFailures[kind.New.GetNodepool().GetName()] += 1
 		}
 	}
 
@@ -530,10 +530,10 @@ func PopulateTaskErrorCounters(task *spec.Task, counters *store.Counters) {
 	if addk8s := update.GetAddedK8SNodes(); addk8s != nil {
 		np := nodepools.FindByName(addk8s.Nodepool, update.State.K8S.ClusterInfo.NodePools)
 		if nodepools.IsAutoscaled(np) && len(addk8s.Nodes) > 0 {
-			counters.K8sNodePoolScaleUpFailed[addk8s.Nodepool] += 1
+			counters.K8sAutoscaledNodePoolScaleUpFailed[addk8s.Nodepool] += 1
 		}
 		if len(addk8s.Nodes) > 0 {
-			counters.K8sNodePoolAddNodesFailed[addk8s.Nodepool] += 1
+			counters.K8sNodePoolConsecutiveAddNodesFailures[addk8s.Nodepool] += 1
 		}
 	}
 
@@ -542,16 +542,16 @@ func PopulateTaskErrorCounters(task *spec.Task, counters *store.Counters) {
 		switch kind := addlb.Kind.(type) {
 		case *spec.Update_TerraformerAddLoadBalancerNodes_Existing_:
 			if len(kind.Existing.Nodes) > 0 {
-				counters.LbNodePoolAddNodesFailed[LBNodePoolCounterKey(addlb.Handle, kind.Existing.Nodepool)] += 1
+				counters.LbNodePoolConsecutiveAddNodesFailures[LBNodePoolCounterKey(addlb.Handle, kind.Existing.Nodepool)] += 1
 			}
 		case *spec.Update_TerraformerAddLoadBalancerNodes_New_:
-			counters.LbNodePoolAddNodesFailed[LBNodePoolCounterKey(addlb.Handle, kind.New.GetNodepool().GetName())] += 1
+			counters.LbNodePoolConsecutiveAddNodesFailures[LBNodePoolCounterKey(addlb.Handle, kind.New.GetNodepool().GetName())] += 1
 		}
 	}
 
 	// Loadbalancer nodes failed somewhere after terraformer.
 	if addlb := update.GetAddedLoadBalancerNodes(); addlb != nil && len(addlb.Nodes) > 0 {
-		counters.LbNodePoolAddNodesFailed[LBNodePoolCounterKey(addlb.Handle, addlb.NodePool)] += 1
+		counters.LbNodePoolConsecutiveAddNodesFailures[LBNodePoolCounterKey(addlb.Handle, addlb.NodePool)] += 1
 	}
 }
 
@@ -564,32 +564,32 @@ func PopulateTaskSuccessCounters(task *spec.Task, counters *store.Counters) {
 	}
 
 	if addk8s := update.GetAddedK8SNodes(); addk8s != nil {
-		delete(counters.K8sNodePoolScaleUpFailed, addk8s.Nodepool)
-		delete(counters.K8sNodePoolAddNodesFailed, addk8s.Nodepool)
+		delete(counters.K8sAutoscaledNodePoolScaleUpFailed, addk8s.Nodepool)
+		delete(counters.K8sNodePoolConsecutiveAddNodesFailures, addk8s.Nodepool)
 	}
 
 	if addlb := update.GetAddedLoadBalancerNodes(); addlb != nil {
-		delete(counters.LbNodePoolAddNodesFailed, LBNodePoolCounterKey(addlb.Handle, addlb.NodePool))
+		delete(counters.LbNodePoolConsecutiveAddNodesFailures, LBNodePoolCounterKey(addlb.Handle, addlb.NodePool))
 	}
 
 	if del := update.GetDeletedK8SNodes(); del != nil {
 		switch kind := del.Kind.(type) {
 		case *spec.Update_DeletedK8SNodes_Whole:
-			delete(counters.K8sNodePoolScaleUpFailed, kind.Whole.Nodepool.Name)
-			delete(counters.K8sNodePoolAddNodesFailed, kind.Whole.Nodepool.Name)
+			delete(counters.K8sAutoscaledNodePoolScaleUpFailed, kind.Whole.Nodepool.Name)
+			delete(counters.K8sNodePoolConsecutiveAddNodesFailures, kind.Whole.Nodepool.Name)
 		}
 	}
 
 	if del := update.GetDeletedLoadBalancerNodes(); del != nil {
 		if whole := del.GetWhole(); whole != nil {
-			delete(counters.LbNodePoolAddNodesFailed, LBNodePoolCounterKey(del.Handle, whole.GetNodepool().GetName()))
+			delete(counters.LbNodePoolConsecutiveAddNodesFailures, LBNodePoolCounterKey(del.Handle, whole.GetNodepool().GetName()))
 		}
 	}
 
 	if changed := update.GetTfMoveNodePoolFromAutoscaled(); changed != nil {
-		delete(counters.K8sNodePoolScaleUpFailed, changed.Nodepool)
+		delete(counters.K8sAutoscaledNodePoolScaleUpFailed, changed.Nodepool)
 	}
 	if changed := update.GetMovedNodePoolFromAutoscaled(); changed != nil {
-		delete(counters.K8sNodePoolScaleUpFailed, changed.Nodepool)
+		delete(counters.K8sAutoscaledNodePoolScaleUpFailed, changed.Nodepool)
 	}
 }

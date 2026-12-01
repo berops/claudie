@@ -164,14 +164,14 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 			if state.InFlight == nil {
 				// Check historical counters for any loopback changes that
 				// needs to be done before looking at scheduling tasks,
-				for np, counter := range state.Counters.K8SNodePoolScaleUpFailed {
+				for np, counter := range state.Counters.K8SAutoscaledNodePoolScaleUpFailed {
 					// If a nodepool fails to scale up, reset the `TargetSize`
 					// of the autoscaled nodepool back to the current size.
 					if counter > 0 {
 						nodepool := nodepools.FindByName(np, current.K8S.ClusterInfo.NodePools)
 						if nodepool == nil {
 							// Nodepool is missing from current state, remove counter.
-							delete(state.Counters.K8SNodePoolScaleUpFailed, np)
+							delete(state.Counters.K8SAutoscaledNodePoolScaleUpFailed, np)
 							clusterResult[cluster] = NotReady
 							continue
 						}
@@ -179,14 +179,14 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 						dyn := nodepool.GetDynamicNodePool()
 						if dyn == nil {
 							// NodePool is no longer dynamic.
-							delete(state.Counters.K8SNodePoolScaleUpFailed, np)
+							delete(state.Counters.K8SAutoscaledNodePoolScaleUpFailed, np)
 							clusterResult[cluster] = NotReady
 							continue
 						}
 
 						if dyn.GetAutoscalerConfig() == nil {
 							// NodePool is no longer autoscaled.
-							delete(state.Counters.K8SNodePoolScaleUpFailed, np)
+							delete(state.Counters.K8SAutoscaledNodePoolScaleUpFailed, np)
 							clusterResult[cluster] = NotReady
 							continue
 						}
@@ -202,14 +202,14 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 							)
 
 						dyn.AutoscalerConfig.TargetSize = dyn.Count
-						delete(state.Counters.K8SNodePoolScaleUpFailed, np)
+						delete(state.Counters.K8SAutoscaledNodePoolScaleUpFailed, np)
 
 						clusterResult[cluster] = NotReady
 						continue
 					}
 				}
 
-				if pruneAddNodesFailedCounters(state.GetCounters(), current) {
+				if pruneConsecutiveAddNodesFailures(state.GetCounters(), current) {
 					clusterResult[cluster] = NotReady
 				}
 
@@ -431,8 +431,8 @@ Failed to extract state from failed 'InFlight' state: %v
 					clusterResult[cluster] = NotReady
 
 					// Current state matches the desired state, earlier failures to add nodes were reconciled.
-					clear(state.GetCounters().GetK8SNodePoolAddNodesFailed())
-					clear(state.GetCounters().GetLbNodePoolAddNodesFailed())
+					clear(state.GetCounters().GetK8SNodePoolConsecutiveAddNodesFailures())
+					clear(state.GetCounters().GetLbNodePoolConsecutiveAddNodesFailures())
 
 					pendingUnhealthy := len(nodesStatus.NotJoinedKubernetesNodes) +
 						len(nodesStatus.UnknownKubernetesNodes) +
@@ -739,10 +739,10 @@ func handleUpdate(hc HealthCheckStatus, diff DiffResult, current, desired *spec.
 	return nil
 }
 
-// pruneAddNodesFailedCounters removes the add nodes failed counters
-// of nodepools that are no longer present in the current state, reporting whether any were removed.
-func pruneAddNodesFailedCounters(counters *spec.Counters, current *spec.Clusters) bool {
-	k8sCounters, lbCounters := counters.GetK8SNodePoolAddNodesFailed(), counters.GetLbNodePoolAddNodesFailed()
+// pruneConsecutiveAddNodesFailures removes the consecutive add nodes failures of nodepools
+// that are no longer present in the current state, reporting whether any were removed.
+func pruneConsecutiveAddNodesFailures(counters *spec.Counters, current *spec.Clusters) bool {
+	k8sCounters, lbCounters := counters.GetK8SNodePoolConsecutiveAddNodesFailures(), counters.GetLbNodePoolConsecutiveAddNodesFailures()
 	before := len(k8sCounters) + len(lbCounters)
 
 	k8s := current.GetK8S().GetClusterInfo().GetNodePools()

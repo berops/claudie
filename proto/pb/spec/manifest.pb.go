@@ -508,16 +508,17 @@ func (x *Manifest) GetStateTimestamp() *timestamppb.Timestamp {
 
 type Counters struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Autoscaled nodepools whose scale up failed, consumed on the next reconciliation.
-	K8SNodePoolScaleUpFailed map[string]int64 `protobuf:"bytes,1,rep,name=k8sNodePoolScaleUpFailed,proto3" json:"k8sNodePoolScaleUpFailed,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	// Kubernetes nodepools for which adding nodes failed. Cleared when adding
-	// nodes to the nodepool succeeds or the cluster is fully reconciled.
-	K8SNodePoolAddNodesFailed map[string]int64 `protobuf:"bytes,2,rep,name=k8sNodePoolAddNodesFailed,proto3" json:"k8sNodePoolAddNodesFailed,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	// Loadbalancer nodepools for which adding nodes failed, keyed by "<lb handle>/<nodepool>".
-	// Cleared on the same events as k8sNodePoolAddNodesFailed.
-	LbNodePoolAddNodesFailed map[string]int64 `protobuf:"bytes,3,rep,name=lbNodePoolAddNodesFailed,proto3" json:"lbNodePoolAddNodesFailed,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Autoscaled nodepools whose scale up failed. The next reconciliation resets
+	// their TargetSize to the current count and removes the entry.
+	K8SAutoscaledNodePoolScaleUpFailed map[string]int64 `protobuf:"bytes,1,rep,name=k8sAutoscaledNodePoolScaleUpFailed,proto3" json:"k8sAutoscaledNodePoolScaleUpFailed,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	// Failed attempts in a row to add nodes to a kubernetes nodepool. Cleared when adding nodes
+	// succeeds, the nodepool leaves the current state or the cluster is fully reconciled.
+	K8SNodePoolConsecutiveAddNodesFailures map[string]int64 `protobuf:"bytes,2,rep,name=k8sNodePoolConsecutiveAddNodesFailures,proto3" json:"k8sNodePoolConsecutiveAddNodesFailures,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	// Same as k8sNodePoolConsecutiveAddNodesFailures for loadbalancer nodepools,
+	// keyed by "<lb handle>/<nodepool>".
+	LbNodePoolConsecutiveAddNodesFailures map[string]int64 `protobuf:"bytes,3,rep,name=lbNodePoolConsecutiveAddNodesFailures,proto3" json:"lbNodePoolConsecutiveAddNodesFailures,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields                         protoimpl.UnknownFields
+	sizeCache                             protoimpl.SizeCache
 }
 
 func (x *Counters) Reset() {
@@ -550,23 +551,23 @@ func (*Counters) Descriptor() ([]byte, []int) {
 	return file_spec_manifest_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *Counters) GetK8SNodePoolScaleUpFailed() map[string]int64 {
+func (x *Counters) GetK8SAutoscaledNodePoolScaleUpFailed() map[string]int64 {
 	if x != nil {
-		return x.K8SNodePoolScaleUpFailed
+		return x.K8SAutoscaledNodePoolScaleUpFailed
 	}
 	return nil
 }
 
-func (x *Counters) GetK8SNodePoolAddNodesFailed() map[string]int64 {
+func (x *Counters) GetK8SNodePoolConsecutiveAddNodesFailures() map[string]int64 {
 	if x != nil {
-		return x.K8SNodePoolAddNodesFailed
+		return x.K8SNodePoolConsecutiveAddNodesFailures
 	}
 	return nil
 }
 
-func (x *Counters) GetLbNodePoolAddNodesFailed() map[string]int64 {
+func (x *Counters) GetLbNodePoolConsecutiveAddNodesFailures() map[string]int64 {
 	if x != nil {
-		return x.LbNodePoolAddNodesFailed
+		return x.LbNodePoolConsecutiveAddNodesFailures
 	}
 	return nil
 }
@@ -6031,18 +6032,18 @@ const file_spec_manifest_proto_rawDesc = "" +
 	"\aPending\x10\x00\x12\r\n" +
 	"\tScheduled\x10\x01\x12\b\n" +
 	"\x04Done\x10\x02\x12\t\n" +
-	"\x05Error\x10\x03\"\xb3\x04\n" +
-	"\bCounters\x12h\n" +
-	"\x18k8sNodePoolScaleUpFailed\x18\x01 \x03(\v2,.spec.Counters.K8sNodePoolScaleUpFailedEntryR\x18k8sNodePoolScaleUpFailed\x12k\n" +
-	"\x19k8sNodePoolAddNodesFailed\x18\x02 \x03(\v2-.spec.Counters.K8sNodePoolAddNodesFailedEntryR\x19k8sNodePoolAddNodesFailed\x12h\n" +
-	"\x18lbNodePoolAddNodesFailed\x18\x03 \x03(\v2,.spec.Counters.LbNodePoolAddNodesFailedEntryR\x18lbNodePoolAddNodesFailed\x1aK\n" +
-	"\x1dK8sNodePoolScaleUpFailedEntry\x12\x10\n" +
+	"\x05Error\x10\x03\"\xc6\x05\n" +
+	"\bCounters\x12\x86\x01\n" +
+	"\"k8sAutoscaledNodePoolScaleUpFailed\x18\x01 \x03(\v26.spec.Counters.K8sAutoscaledNodePoolScaleUpFailedEntryR\"k8sAutoscaledNodePoolScaleUpFailed\x12\x92\x01\n" +
+	"&k8sNodePoolConsecutiveAddNodesFailures\x18\x02 \x03(\v2:.spec.Counters.K8sNodePoolConsecutiveAddNodesFailuresEntryR&k8sNodePoolConsecutiveAddNodesFailures\x12\x8f\x01\n" +
+	"%lbNodePoolConsecutiveAddNodesFailures\x18\x03 \x03(\v29.spec.Counters.LbNodePoolConsecutiveAddNodesFailuresEntryR%lbNodePoolConsecutiveAddNodesFailures\x1aU\n" +
+	"'K8sAutoscaledNodePoolScaleUpFailedEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\x1aL\n" +
-	"\x1eK8sNodePoolAddNodesFailedEntry\x12\x10\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\x1aY\n" +
+	"+K8sNodePoolConsecutiveAddNodesFailuresEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\x1aK\n" +
-	"\x1dLbNodePoolAddNodesFailedEntry\x12\x10\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\x1aX\n" +
+	"*LbNodePoolConsecutiveAddNodesFailuresEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xb7\x01\n" +
 	"\fClusterState\x12(\n" +
@@ -6499,9 +6500,9 @@ var file_spec_manifest_proto_goTypes = []any{
 	(*Work)(nil),                             // 26: spec.Work
 	(*TaskResult)(nil),                       // 27: spec.TaskResult
 	nil,                                      // 28: spec.Config.ClustersEntry
-	nil,                                      // 29: spec.Counters.K8sNodePoolScaleUpFailedEntry
-	nil,                                      // 30: spec.Counters.K8sNodePoolAddNodesFailedEntry
-	nil,                                      // 31: spec.Counters.LbNodePoolAddNodesFailedEntry
+	nil,                                      // 29: spec.Counters.K8sAutoscaledNodePoolScaleUpFailedEntry
+	nil,                                      // 30: spec.Counters.K8sNodePoolConsecutiveAddNodesFailuresEntry
+	nil,                                      // 31: spec.Counters.LbNodePoolConsecutiveAddNodesFailuresEntry
 	(*Role_Settings)(nil),                    // 32: spec.Role.Settings
 	(*Unreachable_ListOfNodeEndpoints)(nil),  // 33: spec.Unreachable.ListOfNodeEndpoints
 	(*Unreachable_UnreachableNodePools)(nil), // 34: spec.Unreachable.UnreachableNodePools
@@ -6592,9 +6593,9 @@ var file_spec_manifest_proto_depIdxs = []int32{
 	28,  // 2: spec.Config.clusters:type_name -> spec.Config.ClustersEntry
 	3,   // 3: spec.Manifest.state:type_name -> spec.Manifest.State
 	107, // 4: spec.Manifest.stateTimestamp:type_name -> google.protobuf.Timestamp
-	29,  // 5: spec.Counters.k8sNodePoolScaleUpFailed:type_name -> spec.Counters.K8sNodePoolScaleUpFailedEntry
-	30,  // 6: spec.Counters.k8sNodePoolAddNodesFailed:type_name -> spec.Counters.K8sNodePoolAddNodesFailedEntry
-	31,  // 7: spec.Counters.lbNodePoolAddNodesFailed:type_name -> spec.Counters.LbNodePoolAddNodesFailedEntry
+	29,  // 5: spec.Counters.k8sAutoscaledNodePoolScaleUpFailed:type_name -> spec.Counters.K8sAutoscaledNodePoolScaleUpFailedEntry
+	30,  // 6: spec.Counters.k8sNodePoolConsecutiveAddNodesFailures:type_name -> spec.Counters.K8sNodePoolConsecutiveAddNodesFailuresEntry
+	31,  // 7: spec.Counters.lbNodePoolConsecutiveAddNodesFailures:type_name -> spec.Counters.LbNodePoolConsecutiveAddNodesFailuresEntry
 	10,  // 8: spec.ClusterState.current:type_name -> spec.Clusters
 	14,  // 9: spec.ClusterState.state:type_name -> spec.Workflow
 	20,  // 10: spec.ClusterState.inFlight:type_name -> spec.TaskEvent
