@@ -50,7 +50,6 @@ To further harden Claudie, you may want to deploy our pre-defined network polici
   Each failed attempt to add nodes to a Kubernetes or load balancer nodepool is counted, including
   a new nodepool that fails to build. The count is cleared once adding nodes succeeds, the nodepool
   is removed, or the cluster matches the InputManifest again. Tools that read the cluster state from
-  Claudie, such as an external cluster autoscaler, can use it to detect a failed scale-up instead of
-  waiting for a timeout.
+  Claudie can use it to detect a failed scale-up instead of waiting for a timeout.
 
   Upgrading needs no migration, and rolling back to `v0.17.0` is supported.
