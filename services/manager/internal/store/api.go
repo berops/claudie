@@ -87,8 +87,13 @@ type ClusterState struct {
 }
 
 type Counters struct {
-	// Autoscaled nodepools for which the scheduled scaleup failed.
-	K8sNodePoolScaleUpFailed map[string]int64 `bson:"k8sNodepoolScaleUpFailed"`
+	// Autoscaled nodepools whose scale up failed, consumed by the next reconciliation.
+	// The bson key keeps the old name so already stored documents still decode.
+	K8sAutoscaledNodePoolScaleUpFailed map[string]int64 `bson:"k8sNodepoolScaleUpFailed"`
+	// Failed attempts in a row to add nodes to a kubernetes nodepool.
+	K8sNodePoolConsecutiveAddNodesFailures map[string]int64 `bson:"k8sNodepoolConsecutiveAddNodesFailures"`
+	// Failed attempts in a row to add nodes to a loadbalancer nodepool, keyed by "<lb handle>/<nodepool>".
+	LbNodePoolConsecutiveAddNodesFailures map[string]int64 `bson:"lbNodepoolConsecutiveAddNodesFailures"`
 }
 
 type Clusters struct {
