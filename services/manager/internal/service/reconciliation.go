@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/berops/claudie/internal/clusters"
@@ -208,8 +209,12 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 					}
 				}
 
-				// If there was atleast one nodepool for which the target size
-				// was changed, skip the below task scheduling.
+				if pruneAddNodesFailedCounters(state.GetCounters(), current) {
+					clusterResult[cluster] = NotReady
+				}
+
+				// If there was atleast one nodepool for which the target size was
+				// changed or a counter was pruned, skip the below task scheduling.
 				if clusterResult[cluster] == NotReady {
 					break event_switch
 				}
@@ -424,6 +429,10 @@ Failed to extract state from failed 'InFlight' state: %v
 					// decrement ticks and check whether a refresh of the infrastructure
 					// should be issued.
 					clusterResult[cluster] = NotReady
+
+					// Current state matches the desired state, earlier failures to add nodes were reconciled.
+					clear(state.GetCounters().GetK8SNodePoolAddNodesFailed())
+					clear(state.GetCounters().GetLbNodePoolAddNodesFailed())
 
 					pendingUnhealthy := len(nodesStatus.NotJoinedKubernetesNodes) +
 						len(nodesStatus.UnknownKubernetesNodes) +
@@ -728,6 +737,31 @@ func handleUpdate(hc HealthCheckStatus, diff DiffResult, current, desired *spec.
 	}
 
 	return nil
+}
+
+// pruneAddNodesFailedCounters removes the add nodes failed counters
+// of nodepools that are no longer present in the current state, reporting whether any were removed.
+func pruneAddNodesFailedCounters(counters *spec.Counters, current *spec.Clusters) bool {
+	k8sCounters, lbCounters := counters.GetK8SNodePoolAddNodesFailed(), counters.GetLbNodePoolAddNodesFailed()
+	before := len(k8sCounters) + len(lbCounters)
+
+	k8s := current.GetK8S().GetClusterInfo().GetNodePools()
+	maps.DeleteFunc(k8sCounters, func(np string, _ int64) bool {
+		return nodepools.FindByName(np, k8s) == nil
+	})
+
+	maps.DeleteFunc(lbCounters, func(key string, _ int64) bool {
+		for _, lb := range current.GetLoadBalancers().GetClusters() {
+			for _, np := range lb.GetClusterInfo().GetNodePools() {
+				if LBNodePoolCounterKey(lb.GetClusterInfo().Id(), np.GetName()) == key {
+					return false
+				}
+			}
+		}
+		return true
+	})
+
+	return len(k8sCounters)+len(lbCounters) != before
 }
 
 // Checks whether the inFlight task should be rescheduled again.

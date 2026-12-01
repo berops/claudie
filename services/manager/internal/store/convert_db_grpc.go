@@ -486,12 +486,20 @@ func ConvertToGRPCClusterState(cluster *ClusterState) (*spec.ClusterState, error
 		State:    ConvertToGRPCWorkflow(cluster.State),
 		InFlight: i,
 		Counters: &spec.Counters{
-			K8SNodePoolScaleUpFailed: maps.Clone(cluster.Counters.K8sNodePoolScaleUpFailed),
+			K8SNodePoolScaleUpFailed:  maps.Clone(cluster.Counters.K8sNodePoolScaleUpFailed),
+			K8SNodePoolAddNodesFailed: maps.Clone(cluster.Counters.K8sNodePoolAddNodesFailed),
+			LbNodePoolAddNodesFailed:  maps.Clone(cluster.Counters.LbNodePoolAddNodesFailed),
 		},
 	}
 
 	if out.Counters.K8SNodePoolScaleUpFailed == nil {
 		out.Counters.K8SNodePoolScaleUpFailed = make(map[string]int64)
+	}
+	if out.Counters.K8SNodePoolAddNodesFailed == nil {
+		out.Counters.K8SNodePoolAddNodesFailed = make(map[string]int64)
+	}
+	if out.Counters.LbNodePoolAddNodesFailed == nil {
+		out.Counters.LbNodePoolAddNodesFailed = make(map[string]int64)
 	}
 
 	return &out, nil
@@ -513,12 +521,20 @@ func ConvertFromGRPCClusterState(cluster *spec.ClusterState) (*ClusterState, err
 		InFlight: task,
 		State:    ConvertFromGRPCWorkflow(cluster.State),
 		Counters: Counters{
-			K8sNodePoolScaleUpFailed: maps.Clone(cluster.GetCounters().GetK8SNodePoolScaleUpFailed()),
+			K8sNodePoolScaleUpFailed:  maps.Clone(cluster.GetCounters().GetK8SNodePoolScaleUpFailed()),
+			K8sNodePoolAddNodesFailed: maps.Clone(cluster.GetCounters().GetK8SNodePoolAddNodesFailed()),
+			LbNodePoolAddNodesFailed:  maps.Clone(cluster.GetCounters().GetLbNodePoolAddNodesFailed()),
 		},
 	}
 
 	if out.Counters.K8sNodePoolScaleUpFailed == nil {
 		out.Counters.K8sNodePoolScaleUpFailed = make(map[string]int64)
+	}
+	if out.Counters.K8sNodePoolAddNodesFailed == nil {
+		out.Counters.K8sNodePoolAddNodesFailed = make(map[string]int64)
+	}
+	if out.Counters.LbNodePoolAddNodesFailed == nil {
+		out.Counters.LbNodePoolAddNodesFailed = make(map[string]int64)
 	}
 
 	return &out, nil

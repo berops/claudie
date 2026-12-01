@@ -89,6 +89,10 @@ type ClusterState struct {
 type Counters struct {
 	// Autoscaled nodepools for which the scheduled scaleup failed.
 	K8sNodePoolScaleUpFailed map[string]int64 `bson:"k8sNodepoolScaleUpFailed"`
+	// Kubernetes nodepools for which adding nodes failed.
+	K8sNodePoolAddNodesFailed map[string]int64 `bson:"k8sNodepoolAddNodesFailed"`
+	// LoadBalancer nodepools for which adding nodes failed, keyed by "<lb handle>/<nodepool>".
+	LbNodePoolAddNodesFailed map[string]int64 `bson:"lbNodepoolAddNodesFailed"`
 }
 
 type Clusters struct {
