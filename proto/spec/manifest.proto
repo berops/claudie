@@ -39,7 +39,15 @@ message Manifest {
 }
 
 message Counters {
-  map<string, int64> k8sNodePoolScaleUpFailed = 1;
+  // Autoscaled nodepools whose scale up failed. The next reconciliation resets
+  // their TargetSize to the current count and removes the entry.
+  map<string, int64> k8sAutoscaledNodePoolScaleUpFailed = 1;
+  // Failed attempts in a row to add nodes to a kubernetes nodepool. Cleared when adding nodes
+  // succeeds, the nodepool leaves the current state or the cluster is fully reconciled.
+  map<string, int64> k8sNodePoolConsecutiveAddNodesFailures = 2;
+  // Same as k8sNodePoolConsecutiveAddNodesFailures for loadbalancer nodepools,
+  // keyed by "<lb handle>/<nodepool>".
+  map<string, int64> lbNodePoolConsecutiveAddNodesFailures = 3;
 }
 
 message ClusterState {

@@ -26,7 +26,7 @@ func TestAPIEndpointMoves(t *testing.T) {
 		clusterName                            = "api-endpoint-moves-cluster"
 		// Listed first in pools.control, so detaching the load balancer moves the API endpoint here.
 		firstControlNodePool  = "htz-ctrl-a"
-		secondControlNodePool = "htz-ctrl-b"
+		secondControlNodePool = "aws-ctrl-b"
 		loadBalancerDNSZone   = "claudie.org"
 	)
 

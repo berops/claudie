@@ -129,6 +129,7 @@ nav:
       - Roadmap: roadmap/roadmap.md
       - Contributing: contributing/contributing.md
       - Changelog:
+          - v0.17: CHANGELOG/changelog-0.17.x.md
           - v0.16: CHANGELOG/changelog-0.16.x.md
           - v0.15: CHANGELOG/changelog-0.15.x.md
           - v0.14: CHANGELOG/changelog-0.14.x.md
