@@ -3,6 +3,9 @@
 # then apt fails until dpkg is repaired. The packages stay held (roles/node-prereq).
 
 - name: Upgrade the packages
+  module_defaults:
+    ansible.builtin.apt:
+      update_cache_retries: 1
   block:
     - name: Upgrade {{ upgrade_packages | join(', ') }}
       ansible.builtin.apt:
