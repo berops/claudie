@@ -35,8 +35,9 @@
               - wireguard
             state: present
             update_cache: true
-          timeout: 480
-          retries: 2
+            lock_timeout: 180
+          timeout: 360
+          retries: 1
           delay: 10
           register: wg_install
           until: wg_install is not failed
