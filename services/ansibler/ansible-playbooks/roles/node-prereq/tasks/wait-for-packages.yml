@@ -31,7 +31,7 @@
         allow_change_held_packages: true
         allow_downgrade: true
         lock_timeout: 120
-      timeout: 300
+      timeout: 360
 
 # Unattended upgrades must not move the cluster to a new patch behind our back.
 - name: Hold Kubernetes packages
