@@ -22,7 +22,7 @@
     state: absent
     purge: true
     allow_change_held_packages: true
-    lock_timeout: 600
+    lock_timeout: 300
 
 # /opt/cni holds the CNI plugins, including the cilium-cni binary installed by Cilium, which the
 # kubernetes-cni package does not own.

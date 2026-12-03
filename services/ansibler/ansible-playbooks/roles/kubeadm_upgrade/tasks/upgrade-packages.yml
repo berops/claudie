@@ -12,7 +12,8 @@
         name: "{{ upgrade_packages }}"
         update_cache: true
         allow_change_held_packages: true
-        lock_timeout: 600
+        lock_timeout: 300
+      timeout: 600
   rescue:
     - name: Repair interrupted dpkg
       ansible.builtin.import_role:
@@ -24,4 +25,5 @@
         name: "{{ upgrade_packages }}"
         update_cache: true
         allow_change_held_packages: true
-        lock_timeout: 600
+        lock_timeout: 300
+      timeout: 600
