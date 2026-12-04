@@ -48,6 +48,7 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 	PopulateEntriesForNewClusters(&pending.Clusters, desiredStates)
 
 	clusterResult := make(map[string]ScheduleResult, len(pending.Clusters))
+	var publishesInfra bool
 
 	for cluster, state := range pending.Clusters {
 		// The default settings if always to reschedule
@@ -62,8 +63,7 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 			current      = state.Current
 			desiredState = desiredStates[cluster]
 
-			// previous is the InFlight task before this reconciliation.
-			previous = state.InFlight
+			previousInFlight = state.InFlight
 
 			isCurrentNil     = current == nil || (current.K8S == nil && len(current.LoadBalancers.Clusters) == 0)
 			isDesiredNil     = desiredState == nil || (desiredState.K8S == nil && len(desiredState.LoadBalancers.Clusters) == 0)
@@ -73,9 +73,8 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 			isCreate  = isCurrentNil && !isDesiredNil
 			isDestroy = (!isCurrentNil || hasInFlightState) && isDesiredNil
 
-			// reconciled is whether the current state is reconciled with the desired
-			// state, next to which the buffer works on its tasks.
-			reconciled bool
+			// isUpdate is set by the event switch when none of the above applies.
+			isUpdate bool
 		)
 
 	event_switch:
@@ -166,7 +165,7 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 
 			state.InFlight = ScheduleDeleteCluster(del)
 		default:
-			reconciled = true
+			isUpdate = true
 			if err := managementcluster.StoreKubeconfig(pending.Name, current); err != nil {
 				logger.Err(err).Msg("Failed to store kubeconfig in the management cluster")
 			}
@@ -414,7 +413,7 @@ Failed to extract state from failed 'InFlight' state: %v
 				break
 			}
 
-			if state.InFlight = handleUpdate(hc, diff, current, localDesired, state.InfraCommandBuffer); state.InFlight != nil {
+			if state.InFlight = handleUpdate(hc, diff, current, localDesired, state.InfraCommandBuffer, lastTask != nil); state.InFlight != nil {
 				clusterResult[cluster] = Reschedule
 
 				logger.
@@ -471,9 +470,9 @@ Failed to extract state from failed 'InFlight' state: %v
 					// decrement ticks and check whether a refresh of the infrastructure
 					// should be issued, unless the buffer still builds added nodes.
 					clusterResult[cluster] = NotReady
-					reconciledAdditions := !buildsAddedNodes(diff)
+					buildingAddedNodes := buildsAddedNodes(diff)
 
-					if reconciledAdditions {
+					if !buildingAddedNodes {
 						// Current state matches the desired state, earlier failures to add nodes were reconciled.
 						clear(state.GetCounters().GetK8SNodePoolConsecutiveAddNodesFailures())
 						clear(state.GetCounters().GetLbNodePoolConsecutiveAddNodesFailures())
@@ -520,7 +519,7 @@ Failed to extract state from failed 'InFlight' state: %v
 						}
 					}
 
-					if !reconciledAdditions {
+					if buildingAddedNodes {
 						break event_switch
 					}
 
@@ -547,9 +546,9 @@ Failed to extract state from failed 'InFlight' state: %v
 		// A task changing the infrastructure of nodepools the buffer still works on waits
 		// for the buffer, which starts nothing more the task would wait for.
 		var waiting *spec.TaskEvent
-		if state.InFlight != previous && waitsForBuffer(state.InfraCommandBuffer, state.InFlight) {
+		if state.InFlight != previousInFlight && waitsForBuffer(state.InfraCommandBuffer, state.InFlight) {
 			logger.Info().Msgf("Task %q waits for the buffer to finish working on its nodepools", state.InFlight.Description)
-			waiting, state.InFlight = state.InFlight, previous
+			waiting, state.InFlight = state.InFlight, previousInFlight
 			clusterResult[cluster] = NotReady
 		}
 
@@ -559,14 +558,16 @@ Failed to extract state from failed 'InFlight' state: %v
 
 		// The buffer builds desired nodes and destroys drained ones next to the InFlight
 		// task, unless the InFlight task is a failed one that was not scheduled again.
-		held := clusterResult[cluster] != Reschedule && state.InFlight != nil && state.InFlight == previous
-		if reconciled && !held {
+		held := clusterResult[cluster] != Reschedule && state.InFlight != nil && state.InFlight == previousInFlight
+		if isUpdate && !held {
 			settleBuffer(state.InfraCommandBuffer, current, desiredState, state.InFlight)
+			if scheduleInfraTasks(state.InfraCommandBuffer, current, desiredState, state.InFlight, waiting) {
+				logger.Info().Msg("Scheduled tasks building or destroying the infrastructure of nodepools")
+				clusterResult[cluster] = Reschedule
+			}
 		}
-		if reconciled && !held && scheduleInfraTasks(state.InfraCommandBuffer, current, desiredState, state.InFlight, waiting) {
-			logger.Info().Msg("Scheduled tasks building or destroying the infrastructure of nodepools")
-			clusterResult[cluster] = Reschedule
-		}
+		// A task of the buffer that moved to its next stage is published even next to a held task.
+		publishesInfra = publishesInfra || hasTasksToPublish(state.InfraCommandBuffer)
 
 		switch clusterResult[cluster] {
 		case Reschedule, NoReschedule:
@@ -608,7 +609,7 @@ Failed to extract state from failed 'InFlight' state: %v
 	}
 
 	switch {
-	case reschedule > 0:
+	case reschedule > 0 || publishesInfra:
 		finalResult = Reschedule
 	case notReady > 0:
 		finalResult = NotReady
@@ -769,6 +770,7 @@ func handleUpdate(
 	diff DiffResult,
 	current, desired *spec.Clusters,
 	buffer map[string]*spec.InfraNodePool,
+	rollingBack bool,
 ) *spec.TaskEvent {
 	var (
 		lbr = LoadBalancersReconciliate{
@@ -809,6 +811,13 @@ func handleUpdate(
 		return next
 	}
 
+	// Drift repairs commit the state they are built from, so a rollback undoes the failed change first.
+	repairsDrift := !rollingBack
+
+	if repairsDrift && hc.Cluster.ControlNodesHave6443 && clusters.FindLoadBalancerApiServerEndpoint(current.LoadBalancers.Clusters) != nil {
+		return ScheduleControlNodesPort6443(current, false)
+	}
+
 	if next := KubernetesDeletions(kr); next != nil {
 		return next
 	}
@@ -821,7 +830,7 @@ func handleUpdate(
 		return next
 	}
 
-	if hc.Cluster.VpnDrift {
+	if repairsDrift && hc.Cluster.VpnDrift {
 		return ScheduleRefreshVPN(kr.Diff.Proxy.CurrentUsed, current)
 	}
 

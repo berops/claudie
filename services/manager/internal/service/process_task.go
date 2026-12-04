@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -103,6 +104,21 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) (acknowledge boo
 		return
 	}
 
+	if work.Result.Error == nil {
+		if err := propagateResult(logger, cluster, work.Result); err != nil {
+			if work.Stage == store.Terraformer {
+				acknowledge = retryRefusedStage(ctx, logger, im, cluster, stores, err)
+				if acknowledge {
+					metrics.NatsMsgsAcknowledged.Inc()
+				} else {
+					metrics.NatsMsgsUnAcknowledged.Inc()
+				}
+				return
+			}
+			work.Result.Error = refusedResult(err)
+		}
+	}
+
 	if err := work.Result.Error; err != nil {
 		acknowledge = processTaskWithError(ctx, logger, im, stores, work)
 		if acknowledge {
@@ -123,78 +139,6 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) (acknowledge boo
 			}
 		} else {
 			metrics.NatsMsgsUnAcknowledged.Inc()
-		}
-		return
-	}
-
-	if err := propagateResult(logger, cluster, work.Result); err != nil {
-		// Propagating the result failed for unknown reasons, could be due
-		// to malformed message or simply invalid message changes that the
-		// manager refuses to merge. How to proceed here is to acknowledge
-		// the 'bad' message, but without any advancing to the next stage
-		// or persisting the changes, and let manager reconciliation take
-		// over the changes again by rescheduling the same 'task' but under
-		// new ID.
-		//
-		// Once rescheduled under a new ID, possible re-delivery of the old
-		// message will be discarded as guarded by the above [work.TaskID]
-		// check, and won't be considered for the newly rescheduled task
-		// under the new ID.
-		//
-		// Also re-scheduling under a new UUID is necessary to avoid
-		// catching duplicate messages within NATS itself.
-
-		newUUID := uuid.New().String()
-
-		logger.
-			Warn().
-			Msgf(
-				"Rescheduling task %q, scheduling under new ID %q, due to failed result propagation of received message: %v",
-				cluster.InFlight.Id,
-				newUUID,
-				err,
-			)
-
-		cluster.InFlight.Id = newUUID
-		cluster.State = store.Workflow{
-			Status:   spec.Workflow_WAIT_FOR_PICKUP.String(),
-			Previous: slices.Clone(cluster.State.Previous),
-			// A scheduled task will reset the number of ticks for the infrastructure reset.
-			TicksUntilRefresh: TicksForInfrastructureRefresh,
-		}
-
-		if err := stores.store.UpdateConfig(ctx, im); err != nil {
-			// In both cases, retry processing the message.
-			if errors.Is(err, store.ErrNotFoundOrDirty) {
-				logger.Warn().Msg("Failed to update InputManifest, dirty write")
-			} else {
-				logger.Err(err).Msg("Failed to update InputManifest")
-			}
-			acknowledge = false
-			metrics.NatsMsgsUnAcknowledged.Inc()
-			return
-		}
-
-		logger.
-			Info().
-			Msgf("Successfully rescheduled task under new ID %q", newUUID)
-
-		// If the Ack messge fails here the task was rescheduling under a new ID thus processing
-		// the result again, will be discarded before reaching any processing of the message.
-		acknowledge = true
-		metrics.NatsMsgsAcknowledged.Inc()
-
-		switch cluster.InFlight.Type {
-		case spec.Event_UNKNOWN.String():
-			metrics.TasksProcessedTypeUnknownCounter.Inc()
-		case spec.Event_CREATE.String():
-			metrics.TasksProcessedTypeCreateCounter.Inc()
-		case spec.Event_UPDATE.String():
-			metrics.TasksProcessedTypeUpdateCounter.Inc()
-		case spec.Event_DELETE.String():
-			metrics.TasksProcessedTypeDeleteCounter.Inc()
-		default:
-			metrics.TasksProcessedTypeUnknownCounter.Inc()
 		}
 		return
 	}
@@ -260,7 +204,7 @@ func processInfraTask(
 
 	// The result may arrive before the task was moved to in progress.
 	key, ok := infraTaskOf(buffer, work.TaskID)
-	if !ok || work.TaskStage != 0 || work.Stage != store.Terraformer || buffer[key].Task.Status == spec.Workflow_ERROR {
+	if !ok || buffer[key].Task.Status == spec.Workflow_ERROR || !resultOfStage(buffer[key].Task.Task, work) {
 		logger.Warn().Msg("Received task for cluster does not match, ignoring.")
 		return true
 	}
@@ -299,6 +243,16 @@ func processInfraTask(
 		stores.wakePending()
 	}
 	return true
+}
+
+// resultOfStage returns whether the work carries the result of the stage the task of the buffer is at.
+func resultOfStage(task *spec.Task, work Work) bool {
+	stage := infraTaskStage(task)
+	kind := store.Terraformer
+	if _, ok := infraTaskPipeline(task)[stage].GetStageKind().(*spec.Stage_Ansibler); ok {
+		kind = store.Ansibler
+	}
+	return work.TaskStage == stage && work.Stage == kind
 }
 
 func (s Stores) wakePending() {
@@ -358,60 +312,10 @@ func processTaskWithError(
 
 	if isErrorPartial {
 		if err := propagateResult(logger, cluster, work.Result); err != nil {
-			// Propagating the result failed for unknown reasons, could be due
-			// to malformed message or simply invalid message changes that the
-			// manager refuses to merge. How to proceed here is to acknowledge
-			// the 'bad' message, but without any advancing to the next stage
-			// or persisting the changes, and let manager reconciliation take
-			// over the changes again by rescheduling the same 'task' but under
-			// new ID.
-			//
-			// Once rescheduled under a new ID, possible re-delivery of the old
-			// message will be discarded as guarded by the above [work.TaskID]
-			// check in the [ProcessTask] function, and won't be considered for
-			// the newly rescheduled task under the new ID.
-			//
-			// Also re-scheduling under a new UUID is necessary to avoid
-			// catching duplicate messages within NATS itself.
-
-			newUUID := uuid.New().String()
-
-			logger.
-				Warn().
-				Msgf(
-					"Rescheduling task %q, scheduling under new ID %q, due to failed result propagation of received message: %v",
-					cluster.InFlight.Id,
-					newUUID,
-					err,
-				)
-
-			cluster.InFlight.Id = newUUID
-			cluster.State = store.Workflow{
-				Status:   spec.Workflow_WAIT_FOR_PICKUP.String(),
-				Previous: slices.Clone(cluster.State.Previous),
-				// A scheduled task will reset the number of ticks for the infrastructure reset.
-				TicksUntilRefresh: TicksForInfrastructureRefresh,
+			if work.Stage == store.Terraformer {
+				return retryRefusedStage(ctx, logger, im, cluster, stores, err)
 			}
-
-			if err := stores.store.UpdateConfig(ctx, im); err != nil {
-				// In both cases, retry processing the message.
-				if errors.Is(err, store.ErrNotFoundOrDirty) {
-					logger.Warn().Msg("Failed to update InputManifest, dirty write")
-				} else {
-					logger.Err(err).Msg("Failed to update InputManifest")
-				}
-				acknowledge = false
-				return
-			}
-
-			logger.
-				Info().
-				Msgf("Successfully rescheduled task under new ID %q", newUUID)
-
-			// If the Ack messge fails here the task was rescheduling under a new ID thus processing
-			// the result again, will be discarded before reaching any processing of the message.
-			acknowledge = true
-			return
+			cluster.State.Description += "\n" + refusedResult(err).Description
 		}
 	}
 
@@ -438,6 +342,38 @@ func processTaskWithError(
 	logger.Info().Msg("Successfully processed task that ended up in error.")
 	acknowledge = true
 	return
+}
+
+// retryRefusedStage reschedules the refused terraformer stage under a new id, as the manager knows
+// the infrastructure it changed only from a merged result. Returns whether to acknowledge.
+func retryRefusedStage(ctx context.Context, logger zerolog.Logger, im *store.Config, cluster *store.ClusterState, stores Stores, refusal error) bool {
+	id := uuid.New().String()
+	logger.Warn().Msgf("Retrying task %q under new ID %q, its result was refused: %v", cluster.InFlight.Id, id, refusal)
+
+	cluster.InFlight.Id = id
+	cluster.State = store.Workflow{
+		Status:            spec.Workflow_WAIT_FOR_PICKUP.String(),
+		Previous:          slices.Clone(cluster.State.Previous),
+		TicksUntilRefresh: TicksForInfrastructureRefresh,
+	}
+	if err := stores.store.UpdateConfig(ctx, im); err != nil {
+		if errors.Is(err, store.ErrNotFoundOrDirty) {
+			logger.Warn().Msg("Failed to update InputManifest, dirty write")
+		} else {
+			logger.Err(err).Msg("Failed to update InputManifest")
+		}
+		return false
+	}
+	return true
+}
+
+// refusedResult is the error failing a stage, other than a terraformer one, whose result the
+// manager refuses to merge, as running the stage again would most likely return the same result.
+func refusedResult(err error) *spec.TaskResult_Error {
+	return &spec.TaskResult_Error{
+		Kind:        spec.TaskResult_Error_FATAL,
+		Description: fmt.Sprintf("refused to merge the result of the stage: %v", err),
+	}
 }
 
 func advanceToNextStage(logger zerolog.Logger, state *store.ClusterState) error {
@@ -549,10 +485,8 @@ func propagateInFlightState(state *store.ClusterState) error {
 			}
 		}
 		removed.removeFrom(committed)
-		if state.Current, err = store.ConvertFromGRPCClusters(committed); err != nil {
-			return err
-		}
-		return nil
+		state.Current, err = store.ConvertFromGRPCClusters(committed)
+		return err
 	}
 
 	cs, err := store.ConvertFromGRPCClusters(s)
@@ -576,10 +510,8 @@ func rebaseOnRemoval(te *store.TaskEvent, removed removal) error {
 	}
 	removed.removeFrom(clusters)
 	task.ReplaceClusters(clusters)
-	if te.Task, err = store.ConvertFromGRPCTask(task); err != nil {
-		return err
-	}
-	return nil
+	te.Task, err = store.ConvertFromGRPCTask(task)
+	return err
 }
 
 // LBNodePoolCounterKey is the key of a loadbalancer nodepool in [store.Counters],

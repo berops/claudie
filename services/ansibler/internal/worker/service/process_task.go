@@ -137,6 +137,10 @@ passes:
 			UpgradeK8sVersion(logger, work.InputManifestName, processlimit, tracker)
 		case spec.StageAnsibler_RECONCILE_CONTAINERD_CONFIG:
 			ReconcileContainerdConfig(logger, work.InputManifestName, processlimit, tracker)
+		case spec.StageAnsibler_PREPARE_NODES:
+			PrepareNodes(logger, work.InputManifestName, processlimit, tracker)
+		case spec.StageAnsibler_UPDATE_PROXY_ENVS_ON_NEW_NODES:
+			UpdateProxyEnvsOnNewNodes(logger, work.InputManifestName, processlimit, tracker)
 		default:
 			logger.Warn().Msg("Stage not recognized, skipping")
 			continue

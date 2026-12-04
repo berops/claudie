@@ -146,7 +146,7 @@ func PreKubernetesDiff(r LoadBalancersReconciliate) *spec.TaskEvent {
 
 // PostKubernetesDiff returns load balancer changes can be done/executed after handling
 // addition/modification changes to the kubernetes clusters. Assumes that both the current
-// and desired [spec.Clusters] were not modified since the [HealthCheckStatue] and [LoadBalancersDiffResult]
+// and desired [spec.Clusters] were not modified since the [LoadBalancersDiffResult]
 // was computed, and that all of the Cached Indices within the [LoadBalancersDiffResult]
 // are not invalidated. This function does not modify the input in any way and also the
 // returned [spec.TaskEvent] does not hold or share any memory to related to the input.
@@ -204,12 +204,6 @@ func PostKubernetesDiff(r LoadBalancersReconciliate) *spec.TaskEvent {
 	for _, lb := range r.Diff.Deleted {
 		// Deleting the loadbalancer also destroys the infrastructure of its nodepools outside of the current state.
 		return ScheduleDeleteLoadBalancer(r.Proxy.CurrentUsed, withOutsideNodePools(r.Current, r.Buffer), lb)
-	}
-
-	if ep := clusters.FindLoadBalancerApiServerEndpoint(r.Current.LoadBalancers.Clusters); ep != nil {
-		if r.Hc.Cluster.ControlNodesHave6443 {
-			return ScheduleControlNodesPort6443(r.Current, false)
-		}
 	}
 
 	return nil
@@ -618,9 +612,8 @@ func ScheduleAdditionLoadBalancerNodePools(
 	pipeline = append(pipeline, loadBalancerDnsStage("Pointing the DNS to the new nodes"), loadBalancerScrapeConfigStage())
 
 	inFlight := proto.Clone(current).(*spec.Clusters)
-	task := func(delta func(*spec.Update), description string) *spec.TaskEvent {
-		update := &spec.Update{State: &spec.Update_State{K8S: inFlight.K8S, LoadBalancers: inFlight.LoadBalancers.Clusters}}
-		delta(update)
+	update := &spec.Update{State: &spec.Update_State{K8S: inFlight.K8S, LoadBalancers: inFlight.LoadBalancers.Clusters}}
+	task := func(description string) *spec.TaskEvent {
 		return &spec.TaskEvent{
 			Id:          uuid.New().String(),
 			Timestamp:   timestamppb.New(time.Now().UTC()),
@@ -632,19 +625,16 @@ func ScheduleAdditionLoadBalancerNodePools(
 	}
 
 	for np, nodes := range diff.PartiallyAdded {
-		src := nodepools.FindByName(np, desired.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools)
-		description := fmt.Sprintf("Adding %v nodes to nodepool %q for loadbalancer %q", len(nodes), np, cid.Id)
-
 		// The nodes are merged into the inFlight state right away, as they need no infrastructure built.
+		src := nodepools.FindByName(np, desired.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools)
 		dst := nodepools.FindByName(np, inFlight.LoadBalancers.Clusters[cid.Index].ClusterInfo.NodePools)
 		nodepools.CopyNodes(dst, src, nodes)
-		return task(func(u *spec.Update) {
-			u.Delta = &spec.Update_AddedLoadBalancerNodes_{AddedLoadBalancerNodes: &spec.Update_AddedLoadBalancerNodes{
-				Handle:   cid.Id,
-				NodePool: np,
-				Nodes:    nodes,
-			}}
-		}, description)
+		update.Delta = &spec.Update_AddedLoadBalancerNodes_{AddedLoadBalancerNodes: &spec.Update_AddedLoadBalancerNodes{
+			Handle:   cid.Id,
+			NodePool: np,
+			Nodes:    nodes,
+		}}
+		return task(fmt.Sprintf("Adding %v nodes to nodepool %q for loadbalancer %q", len(nodes), np, cid.Id))
 	}
 
 	for np, nodes := range diff.Added {
@@ -655,14 +645,13 @@ func ScheduleAdditionLoadBalancerNodePools(
 			// Same reason as with partial additions.
 			dst := inFlight.LoadBalancers.Clusters[cid.Index]
 			dst.ClusterInfo.NodePools = append(dst.ClusterInfo.NodePools, toAdd)
-			return task(func(u *spec.Update) {
-				u.Delta = &spec.Update_AddedLoadBalancerNodes_{AddedLoadBalancerNodes: &spec.Update_AddedLoadBalancerNodes{
-					Handle:      cid.Id,
-					NewNodePool: true,
-					NodePool:    np,
-					Nodes:       nodes,
-				}}
-			}, description)
+			update.Delta = &spec.Update_AddedLoadBalancerNodes_{AddedLoadBalancerNodes: &spec.Update_AddedLoadBalancerNodes{
+				Handle:      cid.Id,
+				NewNodePool: true,
+				NodePool:    np,
+				Nodes:       nodes,
+			}}
+			return task(description)
 		}
 
 		if commoninfra.NeedsCommonInfra(current.LoadBalancers.Clusters[cid.Index].ClusterInfo.NodePools, toAdd) {
@@ -683,12 +672,11 @@ func ScheduleAdditionLoadBalancerNodePools(
 				},
 			}
 		}
-		return task(func(u *spec.Update) {
-			u.Delta = &spec.Update_TfAddLoadBalancerNodes{TfAddLoadBalancerNodes: &spec.Update_TerraformerAddLoadBalancerNodes{
-				Handle: cid.Id,
-				Kind:   &spec.Update_TerraformerAddLoadBalancerNodes_New_{New: &spec.Update_TerraformerAddLoadBalancerNodes_New{Nodepool: toAdd}},
-			}}
-		}, description)
+		update.Delta = &spec.Update_TfAddLoadBalancerNodes{TfAddLoadBalancerNodes: &spec.Update_TerraformerAddLoadBalancerNodes{
+			Handle: cid.Id,
+			Kind:   &spec.Update_TerraformerAddLoadBalancerNodes_New_{New: &spec.Update_TerraformerAddLoadBalancerNodes_New{Nodepool: toAdd}},
+		}}
+		return task(description)
 	}
 
 	return nil

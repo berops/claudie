@@ -216,11 +216,11 @@ func CheckNodesStatus(logger zerolog.Logger, state *spec.Clusters, hc HealthChec
 // forgetNotJoinedUncommittedNodes removes the nodes that did not join the kubernetes cluster and
 // are missing from the committed state, as the InFlight task is still adding them.
 func forgetNotJoinedUncommittedNodes(status UnknownNodeStatus, committed *spec.Clusters) {
-	id := committed.GetK8S().GetClusterInfo().Id()
+	clusterPrefix := committed.GetK8S().GetClusterInfo().Id() + "-"
 	committedNodes := make(map[string]bool)
 	for _, np := range committed.GetK8S().GetClusterInfo().GetNodePools() {
 		for _, n := range np.Nodes {
-			committedNodes[strings.TrimPrefix(n.Name, fmt.Sprintf("%s-", id))] = true
+			committedNodes[strings.TrimPrefix(n.Name, clusterPrefix)] = true
 		}
 	}
 	for np, nodes := range status.NotJoinedKubernetesNodes {

@@ -1,0 +1,29 @@
+---
+# Prepares the nodes of a loadbalancer a task of the infra command buffer built, before an InFlight
+# task joins them. Run by the ansibler on the PREPARE_NODES stage, see task_prepare_nodes.go.
+
+- name: Configure the new loadbalancer nodes
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Wait 100 seconds for target connection to become reachable/usable
+      ansible.builtin.wait_for_connection:
+        timeout: 100
+
+    - name: Configure apt (defer upgrades and disable hooks)
+      ansible.builtin.import_tasks: tasks/apt-config.yml
+
+    - name: Configure node limits
+      ansible.builtin.import_tasks: roles/node-prereq/tasks/configure-node-limits.yml
+
+- name: Install docker on the new loadbalancer nodes
+  hosts: all
+  become: true
+  gather_facts: true
+  gather_subset:
+    - distribution
+    - distribution_release
+  tasks:
+    - name: Install docker
+      ansible.builtin.import_tasks: tasks/install-docker.yml

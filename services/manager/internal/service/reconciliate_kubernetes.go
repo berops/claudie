@@ -107,12 +107,10 @@ func ScheduleJoinsInNodePools(
 			added = diff.PartiallyAdded[np]
 		}
 
-		var built []string
-		for _, n := range src.GetNodes() {
-			if slices.Contains(added, n.Name) && n.Public != "" {
-				built = append(built, n.Name)
-			}
+		if staleBuild(current, buffer[spec.InfraCommandBufferKey(k8sID, np)], src) {
+			continue
 		}
+		built := nodepools.BuiltNodeNames(src, added)
 		empty := isNew && len(src.GetNodes()) == 0 && hasCommonInfra(buffer, current, k8sID, src) && !heldForTeardown(buffer, k8sID, src)
 		if len(built) == 0 && !empty {
 			continue
@@ -830,6 +828,13 @@ func ScheduleAdditionsInNodePools(
 		}...)
 	}
 
+	if opts.Built {
+		// The buffer prepared the nodes it built.
+		ans.Ansibler.SubPasses = slices.DeleteFunc(ans.Ansibler.SubPasses, func(p *spec.StageAnsibler_SubPass) bool {
+			return p.Kind == spec.StageAnsibler_INSTALL_NODE_REQUIREMENTS
+		})
+	}
+
 	// Last, so that the subpasses above already configured the new nodes.
 	ans.Ansibler.SubPasses = append(ans.Ansibler.SubPasses, &spec.StageAnsibler_SubPass{
 		Kind: spec.StageAnsibler_NODE_ADDITION,
@@ -1095,25 +1100,24 @@ func ScheduleAdditionsInNodePools(
 			}
 		}
 
+		// The nodes are merged into the inFlight state right away, as they need no infrastructure built.
+		dst := nodepools.FindByName(np, inFlight.K8S.ClusterInfo.NodePools)
+		src := nodepools.FindByName(np, desired.K8S.ClusterInfo.NodePools)
+		nodepools.CopyNodes(dst, src, nodes)
+
 		update := spec.Task_Update{
 			Update: &spec.Update{
 				State: &spec.Update_State{
 					K8S:           inFlight.K8S,
 					LoadBalancers: inFlight.LoadBalancers.Clusters,
 				},
-				Delta: &spec.Update_None_{},
-			},
-		}
-
-		// The nodes are merged into the inFlight state right away, as they need no infrastructure built.
-		dst := nodepools.FindByName(np, inFlight.K8S.ClusterInfo.NodePools)
-		src := nodepools.FindByName(np, desired.K8S.ClusterInfo.NodePools)
-		nodepools.CopyNodes(dst, src, nodes)
-		update.Update.Delta = &spec.Update_AddedK8SNodes_{
-			AddedK8SNodes: &spec.Update_AddedK8SNodes{
-				Nodepool:    np,
-				Nodes:       nodes,
-				NewNodePool: false,
+				Delta: &spec.Update_AddedK8SNodes_{
+					AddedK8SNodes: &spec.Update_AddedK8SNodes{
+						Nodepool:    np,
+						Nodes:       nodes,
+						NewNodePool: false,
+					},
+				},
 			},
 		}
 

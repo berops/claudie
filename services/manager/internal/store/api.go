@@ -100,6 +100,7 @@ type InfraNodePool struct {
 	Leaving     []Node     `bson:"leaving"`
 	Destroyable []Node     `bson:"destroyable"`
 	Task        *InfraTask `bson:"task"`
+	Prepared    string     `bson:"prepared"`
 	// NodepoolSpec is the marshalled [spec.NodePool].
 	NodepoolSpec []byte `bson:"nodepoolSpec"`
 }

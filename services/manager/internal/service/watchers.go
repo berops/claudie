@@ -405,16 +405,20 @@ func (s *Service) publishInfraTasks(ctx context.Context, inputManifestName, clus
 			continue
 		}
 
-		if err := rebaseOnCurrent(t.Task, current); err != nil {
-			logger.Err(err).Msgf("Failed to rebase infra task %q on the current state", t.Id)
-			continue
+		// Preparing the built nodes keeps the state holding them.
+		stage := infraTaskStage(t.Task)
+		if stage == 0 {
+			if err := rebaseOnCurrent(t.Task, current); err != nil {
+				logger.Err(err).Msgf("Failed to rebase infra task %q on the current state", t.Id)
+				continue
+			}
 		}
 		task, err := proto.Marshal(t.Task)
 		if err != nil {
 			logger.Err(err).Msgf("Failed to marshal infra task %q", t.Id)
 			continue
 		}
-		msg, _, err := messageForStage(inputManifestName, cluster, t.Id, task, 0, infraTaskPipeline(t.Task), buffer)
+		msg, _, err := messageForStage(inputManifestName, cluster, t.Id, task, stage, infraTaskPipeline(t.Task), buffer)
 		if err != nil {
 			logger.Err(err).Msgf("Ignoring infra task %q", t.Id)
 			continue

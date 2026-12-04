@@ -157,6 +157,10 @@ const (
 	StageAnsibler_NODE_ADDITION                 StageAnsibler_SubPassKind = 11
 	StageAnsibler_UPGRADE_K8S_VERSION           StageAnsibler_SubPassKind = 12
 	StageAnsibler_RECONCILE_CONTAINERD_CONFIG   StageAnsibler_SubPassKind = 13
+	// Prepares the nodes a task of the infra command buffer built for joining, touching no other node.
+	StageAnsibler_PREPARE_NODES StageAnsibler_SubPassKind = 14
+	// Sets the installation proxy environment variables on the nodes a task added, touching no other node.
+	StageAnsibler_UPDATE_PROXY_ENVS_ON_NEW_NODES StageAnsibler_SubPassKind = 15
 )
 
 // Enum value maps for StageAnsibler_SubPassKind.
@@ -176,22 +180,26 @@ var (
 		11: "NODE_ADDITION",
 		12: "UPGRADE_K8S_VERSION",
 		13: "RECONCILE_CONTAINERD_CONFIG",
+		14: "PREPARE_NODES",
+		15: "UPDATE_PROXY_ENVS_ON_NEW_NODES",
 	}
 	StageAnsibler_SubPassKind_value = map[string]int32{
-		"INSTALL_NODE_REQUIREMENTS":     0,
-		"INSTALL_VPN":                   1,
-		"DETERMINE_API_ENDPOINT_CHANGE": 2,
-		"RECONCILE_LOADBALANCERS":       3,
-		"REMOVE_CLAUDIE_UTILITIES":      4,
-		"UPDATE_API_ENDPOINT":           5,
-		"COMMIT_PROXY_ENVS":             6,
-		"UPDATE_PROXY_ENVS_ON_NODES":    7,
-		"CLEAR_PROXY_ENVS_ON_NODES":     8,
-		"CREATE_CLUSTER":                9,
-		"RESET_STATIC_NODES":            10,
-		"NODE_ADDITION":                 11,
-		"UPGRADE_K8S_VERSION":           12,
-		"RECONCILE_CONTAINERD_CONFIG":   13,
+		"INSTALL_NODE_REQUIREMENTS":      0,
+		"INSTALL_VPN":                    1,
+		"DETERMINE_API_ENDPOINT_CHANGE":  2,
+		"RECONCILE_LOADBALANCERS":        3,
+		"REMOVE_CLAUDIE_UTILITIES":       4,
+		"UPDATE_API_ENDPOINT":            5,
+		"COMMIT_PROXY_ENVS":              6,
+		"UPDATE_PROXY_ENVS_ON_NODES":     7,
+		"CLEAR_PROXY_ENVS_ON_NODES":      8,
+		"CREATE_CLUSTER":                 9,
+		"RESET_STATIC_NODES":             10,
+		"NODE_ADDITION":                  11,
+		"UPGRADE_K8S_VERSION":            12,
+		"RECONCILE_CONTAINERD_CONFIG":    13,
+		"PREPARE_NODES":                  14,
+		"UPDATE_PROXY_ENVS_ON_NEW_NODES": 15,
 	}
 )
 
@@ -790,13 +798,13 @@ const file_spec_pass_proto_rawDesc = "" +
 	"\x13UPDATE_COMMON_INFRA\x10\x04\x12\x14\n" +
 	"\x10UPDATE_NODEPOOLS\x10\x05\x12\x0e\n" +
 	"\n" +
-	"UPDATE_DNS\x10\x06\"\x84\x05\n" +
+	"UPDATE_DNS\x10\x06\"\xbb\x05\n" +
 	"\rStageAnsibler\x128\n" +
 	"\vdescription\x18\x01 \x01(\v2\x16.spec.StageDescriptionR\vdescription\x129\n" +
 	"\tsubPasses\x18\x02 \x03(\v2\x1b.spec.StageAnsibler.SubPassR\tsubPasses\x1ax\n" +
 	"\aSubPass\x123\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1f.spec.StageAnsibler.SubPassKindR\x04kind\x128\n" +
-	"\vdescription\x18\x02 \x01(\v2\x16.spec.StageDescriptionR\vdescription\"\x83\x03\n" +
+	"\vdescription\x18\x02 \x01(\v2\x16.spec.StageDescriptionR\vdescription\"\xba\x03\n" +
 	"\vSubPassKind\x12\x1d\n" +
 	"\x19INSTALL_NODE_REQUIREMENTS\x10\x00\x12\x0f\n" +
 	"\vINSTALL_VPN\x10\x01\x12!\n" +
@@ -812,7 +820,9 @@ const file_spec_pass_proto_rawDesc = "" +
 	"\x12\x11\n" +
 	"\rNODE_ADDITION\x10\v\x12\x17\n" +
 	"\x13UPGRADE_K8S_VERSION\x10\f\x12\x1f\n" +
-	"\x1bRECONCILE_CONTAINERD_CONFIG\x10\r\"\xdb\x04\n" +
+	"\x1bRECONCILE_CONTAINERD_CONFIG\x10\r\x12\x11\n" +
+	"\rPREPARE_NODES\x10\x0e\x12\"\n" +
+	"\x1eUPDATE_PROXY_ENVS_ON_NEW_NODES\x10\x0f\"\xdb\x04\n" +
 	"\n" +
 	"StageKuber\x128\n" +
 	"\vdescription\x18\x01 \x01(\v2\x16.spec.StageDescriptionR\vdescription\x126\n" +

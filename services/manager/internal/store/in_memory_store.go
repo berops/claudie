@@ -3,8 +3,8 @@ package store
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"sync"
 
 	"github.com/berops/claudie/api/manifest"
@@ -65,14 +65,8 @@ func (i *InMemoryStore) ListConfigs(_ context.Context, filter *ListFilter) ([]*C
 	i.mu.Lock()
 	defer i.mu.Unlock()
 
-	names := make([]string, 0, len(i.db))
-	for name := range i.db {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
 	var out []*Config
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(i.db)) {
 		cfg, err := i.load(name)
 		if err != nil {
 			return nil, err

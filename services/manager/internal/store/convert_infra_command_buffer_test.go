@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -56,6 +55,7 @@ func infraCommandBuffer(t *testing.T) map[string]*spec.InfraNodePool {
 		Built:       []*spec.Node{node},
 		Leaving:     []*spec.Node{node},
 		Destroyable: []*spec.Node{node},
+		Prepared:    "prepared",
 		Task: &spec.InfraTask{
 			Id:          "task-id",
 			Status:      spec.Workflow_IN_PROGRESS,
@@ -125,7 +125,7 @@ func storedString(t *testing.T, doc bson.Raw, path string) string {
 	}
 	s, ok := v.StringValueOK()
 	if !ok {
-		t.Fatalf("stored %s is %s, want a string", path, fmt.Sprint(v.Type))
+		t.Fatalf("stored %s is %s, want a string", path, v.Type)
 	}
 	return s
 }

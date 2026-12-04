@@ -51,9 +51,10 @@ func Download(downloadInto string, provider *spec.Provider) error {
 		providerTemplates = strings.Trim(filepath.Join(provider.Templates.Paths.Terraformer, provider.CloudProviderName), string(filepath.Separator))
 	)
 
-	lock, _ := downloads.LoadOrStore(gitDirectory, new(sync.Mutex))
-	lock.(*sync.Mutex).Lock()
-	defer lock.(*sync.Mutex).Unlock()
+	stored, _ := downloads.LoadOrStore(gitDirectory, new(sync.Mutex))
+	lock := stored.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
 
 	if fileutils.DirectoryExists(gitDirectory) {
 		existingMirror, err := git.PlainOpen(gitDirectory)

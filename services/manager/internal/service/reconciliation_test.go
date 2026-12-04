@@ -1,6 +1,7 @@
 package service
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/berops/claudie/proto/pb/spec"
@@ -304,5 +305,27 @@ func TestBuildsAddedNodesWaitsForLoadBalancerNodes(t *testing.T) {
 	}
 	if !buildsAddedNodes(diff) {
 		t.Fatalf("buildsAddedNodes with node lbp-02 added to loadbalancer lb = false, want true")
+	}
+}
+
+// apiLoadBalancerState returns a kubernetes cluster with the work nodepool, whose api endpoint is a loadbalancer.
+func apiLoadBalancerState(workNodes ...string) *spec.Clusters {
+	work := withCount(bufferNodePool("work", workNodes...))
+	work.GetDynamicNodePool().Provider.Templates = &spec.TemplateRepository{}
+	state := bufferState(work)
+	lb := bufferLoadBalancer()
+	lb.Roles, lb.UsedApiEndpoint = []*spec.Role{{Name: "api", RoleType: spec.RoleType_ApiServer}}, true
+	state.LoadBalancers.Clusters = []*spec.LBcluster{lb}
+	return state
+}
+
+func TestRollbackUndoesTheFailedJoinBeforeClosingThePort(t *testing.T) {
+	inFlight, committed := apiLoadBalancerState("work-1", "work-2"), apiLoadBalancerState("work-1")
+	var hc HealthCheckStatus
+	hc.Cluster.ControlNodesHave6443 = true
+
+	next := handleUpdate(hc, rollbackDiff(inFlight, committed), inFlight, committed, nil, true)
+	if got := next.GetTask().GetUpdate().GetKDeleteNodes().GetNodes(); !slices.Equal(got, []string{"work-2"}) {
+		t.Fatalf("nodes the rollback of the join of work-2 deletes first, with port 6443 open = %v, want [work-2]", got)
 	}
 }

@@ -61,6 +61,10 @@ message StageAnsibler {
     NODE_ADDITION = 11;
     UPGRADE_K8S_VERSION = 12;
     RECONCILE_CONTAINERD_CONFIG = 13;
+    // Prepares the nodes a task of the infra command buffer built for joining, touching no other node.
+    PREPARE_NODES = 14;
+    // Sets the installation proxy environment variables on the nodes a task added, touching no other node.
+    UPDATE_PROXY_ENVS_ON_NEW_NODES = 15;
   }
   message SubPass {
     SubPassKind kind = 1;

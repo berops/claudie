@@ -215,15 +215,15 @@ func releaseCommitted(buffer map[string]*spec.InfraNodePool, task *spec.Task, cu
 
 		if replacedCurrent {
 			nps := clusterNodePools(current, e.ClusterId)
-			switch {
-			case nps == nil:
+			if nps == nil {
 				// The cluster no longer exists, along with its infrastructure.
 				delete(buffer, key)
 				continue
-			case nodepools.FindByName(name, *nps) != nil:
+			}
+			if np := nodepools.FindByName(name, *nps); np != nil {
 				moveOrLog(e, joined)
-				joined := nodepools.NodeNames(nodepools.FindByName(name, *nps).Nodes)
-				isJoined := func(n *spec.Node) bool { return slices.Contains(joined, n.Name) }
+				joinedNodes := nodepools.NodeNames(np.Nodes)
+				isJoined := func(n *spec.Node) bool { return slices.Contains(joinedNodes, n.Name) }
 				e.Built = slices.DeleteFunc(e.Built, isJoined)
 				// A drained node the committed state holds again, as a rollback joined it back, is kept.
 				e.Destroyable = slices.DeleteFunc(e.Destroyable, isJoined)
@@ -306,10 +306,10 @@ func holdsNodePool(e *spec.InfraNodePool, np *spec.NodePool) bool {
 // desired state to keep, as long as the buffer does not tear the nodepool down and holds it.
 // Nodes still being built are returned without any of their infrastructure.
 func reusableNodes(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.NodePool) []*spec.Node {
-	e := buffer[spec.InfraCommandBufferKey(clusterID, np.Name)]
-	if tearingDown(e) || (e != nil && !holdsNodePool(e, np)) {
+	if heldForTeardown(buffer, clusterID, np) {
 		return nil
 	}
+	e := buffer[spec.InfraCommandBufferKey(clusterID, np.Name)]
 	var out []*spec.Node
 	for _, n := range e.GetBuilt() {
 		out = append(out, proto.Clone(n).(*spec.Node))

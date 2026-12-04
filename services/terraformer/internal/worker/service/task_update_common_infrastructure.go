@@ -144,8 +144,6 @@ func reconcileCommonInfrastructure(
 			lb.Cluster.ClusterInfo.NodePools = nps
 		}
 	case *spec.Update_DeletedLoadBalancerNodes_:
-		// Retry of a whole loadbalancer nodepool deletion, after a previous attempt
-		// already committed the loadbalancer without the deleted nodepool.
 		deleted := delta.DeletedLoadBalancerNodes.GetWhole().GetNodepool()
 		if deleted.GetDynamicNodePool() == nil {
 			logger.Warn().Msg("Received deletion that does not remove a dynamic loadbalancer nodepool, which does not change the common infrastructure, ignoring")

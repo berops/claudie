@@ -561,6 +561,7 @@ func ConvertToGRPCInfraCommandBuffer(buffer []InfraNodePool) (map[string]*spec.I
 			Built:       convertToGRPCNodes(e.Built),
 			Leaving:     convertToGRPCNodes(e.Leaving),
 			Destroyable: convertToGRPCNodes(e.Destroyable),
+			Prepared:    e.Prepared,
 		}
 		if e.NodepoolSpec != nil {
 			entry.Nodepool = new(spec.NodePool)
@@ -601,6 +602,7 @@ func ConvertFromGRPCInfraCommandBuffer(buffer map[string]*spec.InfraNodePool) ([
 			Built:       convertFromGRPCNodes(e.GetBuilt()),
 			Leaving:     convertFromGRPCNodes(e.GetLeaving()),
 			Destroyable: convertFromGRPCNodes(e.GetDestroyable()),
+			Prepared:    e.GetPrepared(),
 		}
 		if np := e.GetNodepool(); np != nil {
 			b, err := marshaller.Marshal(np)

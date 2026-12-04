@@ -86,8 +86,8 @@ func terraformerStage(kind spec.StageTerraformer_SubPassKind) *spec.Stage {
 	}}}
 }
 
-func destroyableNodes(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) []string {
-	return nodepools.NodeNames(buffer[spec.InfraCommandBufferKey(clusterID, nodepool)].GetDestroyable())
+func destroyableWorkNodes(buffer map[string]*spec.InfraNodePool, clusterID string) []string {
+	return nodepools.NodeNames(buffer[spec.InfraCommandBufferKey(clusterID, "work")].GetDestroyable())
 }
 
 func leavingNodes(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) []string {
@@ -103,11 +103,7 @@ func retainedNodeNames(retained map[string]*spec.Update_RetainedNodes, clusterID
 }
 
 func nodePoolNames(c *spec.Clusters) []string {
-	var out []string
-	for _, np := range c.K8S.ClusterInfo.NodePools {
-		out = append(out, np.Name)
-	}
-	return out
+	return nodePoolNamesOf(c.K8S.ClusterInfo.NodePools)
 }
 
 func TestRecordInFlightRecordsTheWholeChain(t *testing.T) {
@@ -144,7 +140,7 @@ func TestReleaseCommittedHandsDrainedNodesToTheBuffer(t *testing.T) {
 	if got := leavingNodes(buffer, id, "work"); len(got) != 0 {
 		t.Fatalf("leaving nodes after the drain committed = %v, want none", got)
 	}
-	if got, want := destroyableNodes(buffer, id, "work"), []string{"work-2"}; !slices.Equal(got, want) {
+	if got, want := destroyableWorkNodes(buffer, id), []string{"work-2"}; !slices.Equal(got, want) {
 		t.Fatalf("destroyable nodes after the drain committed = %v, want %v", got, want)
 	}
 }

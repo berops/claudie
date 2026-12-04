@@ -45,21 +45,17 @@ func handlerInner(
 	msg jetstream.Msg,
 	stores Stores,
 ) {
-	var (
-		inputManifestName = msg.Headers().Get(natsutils.InputManifestName)
-		clusterName       = msg.Headers().Get(natsutils.ClusterName)
+	headers := msg.Headers()
+	logger := log.With().
+		Str(natsutils.InputManifestName, headers.Get(natsutils.InputManifestName)).
+		Str(natsutils.ClusterName, headers.Get(natsutils.ClusterName)).
+		Str(natsutils.WorkID, headers.Get(natsutils.WorkID)).
+		Str(natsutils.Stage, headers.Get(natsutils.Stage)).
+		Str(nats.MsgIdHdr, headers.Get(nats.MsgIdHdr)).
+		Str("msg-from-subject", msg.Subject()).
+		Logger()
 
-		logger = log.With().
-			Str(natsutils.InputManifestName, inputManifestName).
-			Str(natsutils.ClusterName, clusterName).
-			Str(natsutils.WorkID, msg.Headers().Get(natsutils.WorkID)).
-			Str(natsutils.Stage, msg.Headers().Get(natsutils.Stage)).
-			Str(nats.MsgIdHdr, msg.Headers().Get(nats.MsgIdHdr)).
-			Str("msg-from-subject", msg.Subject()).
-			Logger()
-	)
-
-	work, err := WorkFromMessage(msg.Subject(), msg.Headers(), msg.Data())
+	work, err := WorkFromMessage(msg.Subject(), headers, msg.Data())
 	if err != nil {
 		logger.Err(err).Msg("Message pulled from jetstream is invalid, won't process")
 		discard(logger, msg)
@@ -155,13 +151,6 @@ func discard(logger zerolog.Logger, msg jetstream.Msg) {
 
 // WorkFromMessage parses the result of a stage of a task replied by a worker.
 func WorkFromMessage(subject string, headers nats.Header, data []byte) (Work, error) {
-	// Messages are in the format (ID)-(SUBJECT)-(STAGE), this is to avoid duplicate
-	// messageId by NATS as the task moves through the pipeline, thus parse the ID.
-	parsedID := strings.Split(headers.Get(nats.MsgIdHdr), fmt.Sprintf("-%v-", subject))
-	if len(parsedID) < 2 {
-		parsedID = []string{parsedID[0], "unknown"}
-	}
-
 	work := Work{
 		InputManifest: headers.Get(natsutils.InputManifestName),
 		Cluster:       headers.Get(natsutils.ClusterName),
@@ -177,6 +166,12 @@ func WorkFromMessage(subject string, headers nats.Header, data []byte) (Work, er
 		return Work{}, errors.New("missing ID of the task for which it was scheduled")
 	}
 
+	// Messages are in the format (ID)-(SUBJECT)-(STAGE), this is to avoid duplicate
+	// messageId by NATS as the task moves through the pipeline, thus parse the stage.
+	parsedID := strings.Split(headers.Get(nats.MsgIdHdr), fmt.Sprintf("-%v-", subject))
+	if len(parsedID) < 2 {
+		return Work{}, errors.New("invalid stage")
+	}
 	stage, err := strconv.ParseInt(parsedID[1], 10, 64)
 	if err != nil || stage < 0 || stage > math.MaxUint32 {
 		return Work{}, errors.New("invalid stage")

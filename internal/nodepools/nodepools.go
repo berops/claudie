@@ -493,11 +493,8 @@ func WithRetained(nodepools, retained []*spec.NodePool) []*spec.NodePool {
 			out = append(out, np)
 			continue
 		}
-		nodes := np.Nodes
-		np.Nodes = nil
-		merged := proto.Clone(np).(*spec.NodePool)
-		np.Nodes = nodes
-		merged.Nodes = append(slices.Clone(nodes), extra...)
+		merged := cloneWithoutNodes(np)
+		merged.Nodes = append(slices.Clone(np.Nodes), extra...)
 		out = append(out, merged)
 	}
 	for _, r := range retained {
@@ -672,13 +669,19 @@ func PublicEndpoints(nodepools []*spec.NodePool) []string {
 // WithoutNodes returns a copy of the nodepool without its nodes, with the count of a dynamic
 // nodepool set to 0.
 func WithoutNodes(np *spec.NodePool) *spec.NodePool {
+	out := cloneWithoutNodes(np)
+	if dyn := out.GetDynamicNodePool(); dyn != nil {
+		dyn.Count = 0
+	}
+	return out
+}
+
+// cloneWithoutNodes returns a deep copy of the nodepool with no nodes, so its nodes are never copied.
+func cloneWithoutNodes(np *spec.NodePool) *spec.NodePool {
 	nodes := np.Nodes
 	np.Nodes = nil
 	out := proto.Clone(np).(*spec.NodePool)
 	np.Nodes = nodes
-	if dyn := out.GetDynamicNodePool(); dyn != nil {
-		dyn.Count = 0
-	}
 	return out
 }
 

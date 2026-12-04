@@ -100,6 +100,8 @@ message InfraNodePool {
   repeated Node built = 9;
   // Where the nodepool is in its lifecycle.
   Phase phase = 11;
+  // What the built nodes of a kubernetes nodepool were prepared with for joining.
+  string prepared = 12;
 }
 
 // InfraTask is a task of the infra command buffer, worked on next to the InFlight task.

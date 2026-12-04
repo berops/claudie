@@ -1,10 +1,11 @@
 ---
 # Installs the node requirements on the nodes of the kubernetes cluster.
 # Run by the ansibler on the INSTALL_NODE_REQUIREMENTS stage, see task_install_node_requirements.go,
-# on every node of the cluster or only on the newly added ones. It also runs on every
+# on every node of the cluster or only on the newly added ones, and on the PREPARE_NODES stage, see
+# prepare-nodes.yml, on the nodes the infra command buffer built. It also runs on every
 # infrastructure refresh, so every task has to be safe to repeat on a running node.
-# WireGuard and the apt configuration (tasks/apt-config.yml) are set up beforehand
-# by the INSTALL_VPN stage (configure-wireguard.yml).
+# The apt configuration (tasks/apt-config.yml) is set up beforehand by the INSTALL_VPN stage
+# (configure-wireguard.yml) or by prepare-nodes.yml.
 
 - name: Set up the nodes of the kubernetes cluster
   hosts: all
