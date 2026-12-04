@@ -40,6 +40,7 @@ func reconcileApiPort(
 		Cluster:           k8s,
 		ExportPort6443:    action.Update.GetClusterApiPort().Open,
 		SpawnProcessLimit: processLimit,
+		Retained:          retainedNodePools(tracker.Task, k8s.ClusterInfo.Id()),
 	}
 
 	logger = logger.With().Str("cluster", cluster.Id()).Logger()

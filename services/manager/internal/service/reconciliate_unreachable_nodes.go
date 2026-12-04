@@ -287,6 +287,7 @@ type LoadBalancerUnreachableNodes struct {
 	Diff       *KubernetesDiffResult
 	Current    *spec.Clusters
 	Desired    *spec.Clusters
+	Buffer     map[string]*spec.InfraNodePool
 }
 
 // Similar as [HandleKubernetesUnreachableNodes] but works with the loadbalancer nodes.
@@ -370,7 +371,8 @@ func HandleLoadBalancerUnknownNodes(r LoadBalancerUnreachableNodes) (*spec.TaskE
 			}
 
 			// If any other parts of the infra is unresponsive this task will not be blocked by it.
-			next := ScheduleRawDeleteLoadBalancer(r.Current, id, &unreachableInfra)
+			// The infrastructure of its nodepools outside of the current state is destroyed along with it.
+			next := ScheduleRawDeleteLoadBalancer(withOutsideNodePools(r.Current, r.Buffer), id, &unreachableInfra)
 			return next, nil
 		}
 
@@ -383,7 +385,6 @@ func HandleLoadBalancerUnknownNodes(r LoadBalancerUnreachableNodes) (*spec.TaskE
 			if dnp == nil {
 				opts := LoadBalancerNodePoolsOptions{
 					UseProxy:    r.Diff.Proxy.CurrentUsed,
-					IsStatic:    cnp.GetStaticNodePool() != nil,
 					Unreachable: &unreachableInfra,
 				}
 

@@ -122,16 +122,19 @@ type ClusterBuilder struct {
 func (c *ClusterBuilder) Init(log zerolog.Logger, dynamic []*spec.NodePool, optionalProviders ...*spec.NodePool) error {
 	c.inner.log = log
 	c.inner.dynamic = dynamic
-	c.inner.clusterDir = filepath.Join(Output, c.ClusterId)
+
+	// Tasks of the same cluster run concurrently, each in its own directory.
+	if err := os.MkdirAll(Output, os.ModePerm); err != nil {
+		return fmt.Errorf("failed to create %q: %w", Output, err)
+	}
+	dir, err := os.MkdirTemp(Output, c.ClusterId+"-")
+	if err != nil {
+		return fmt.Errorf("failed to create working directory for cluster %q: %w", c.ClusterId, err)
+	}
+	c.inner.clusterDir = dir
 	c.inner.networkingDir = filepath.Join(c.inner.clusterDir, NetworkingGenTarget)
 	c.inner.nodepoolsDir = filepath.Join(c.inner.clusterDir, NodepoolsGenTarget)
 
-	// Cleanup any previous attempts.
-	if err := os.RemoveAll(c.inner.clusterDir); err != nil {
-		return fmt.Errorf("failed to cleanup previous work at %q: %w", c.inner.clusterDir, err)
-	}
-
-	var err error
 	defer func() {
 		if err != nil {
 			c.Cleanup()

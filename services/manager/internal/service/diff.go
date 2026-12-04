@@ -395,6 +395,21 @@ func Diff(old, desired *spec.Clusters) DiffResult {
 	return result
 }
 
+// rollbackDiff is the [Diff] towards a committed state, in which the api endpoint is the
+// loadbalancer used as it, not any loadbalancer with the api role as in a desired state.
+func rollbackDiff(old, committed *spec.Clusters) DiffResult {
+	result := Diff(old, committed)
+
+	var endpoints []*spec.LBcluster
+	if lb := clusters.FindLoadBalancerApiServerEndpoint(committed.GetLoadBalancers().GetClusters()); lb != nil {
+		endpoints = append(endpoints, lb)
+	}
+	api := &result.LoadBalancers.ApiEndpoint
+	api.Current, api.New, api.State = determineLBApiEndpointChange(old.GetLoadBalancers().GetClusters(), endpoints)
+
+	return result
+}
+
 func KubernetesDiff(old, desired *spec.K8Scluster) KubernetesDiffResult {
 	var (
 		result KubernetesDiffResult
@@ -859,7 +874,7 @@ func LoadBalancersDiff(old, desired *spec.LoadBalancers) LoadBalancersDiffResult
 			}
 
 			if !sttDiff.IsEmpty() {
-				entry.Static = dynDiff
+				entry.Static = sttDiff
 			}
 
 			result.Modified[old.ClusterInfo.Id()] = entry

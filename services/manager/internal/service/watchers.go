@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +31,10 @@ const (
 	// Tick represents the interval at which each manifest state is checked while
 	// in the [manifest.Pending] state.
 	Tick = 1 * time.Second
+
+	// PendingMinInterval is the least time between two runs of the Pending watcher,
+	// however often it is woken.
+	PendingMinInterval = 2 * time.Second
 )
 
 func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
@@ -45,15 +51,49 @@ func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
 
 	clusters:
 		for cluster, state := range scheduled.Clusters {
+			buffer, err := store.ConvertToGRPCInfraCommandBuffer(state.InfraCommandBuffer)
+			if err != nil {
+				logger.Err(err).Msgf("Failed to unmarshal the infra command buffer of cluster %q", cluster)
+				continue clusters
+			}
+
+			current, err := store.ConvertToGRPCClusters(state.Current)
+			if err != nil {
+				logger.Err(err).Msgf("Failed to unmarshal the current state of cluster %q", cluster)
+				continue clusters
+			}
+
+			if s.publishInfraTasks(ctx, scheduled.Name, cluster, current, buffer) {
+				if state.InfraCommandBuffer, err = store.ConvertFromGRPCInfraCommandBuffer(buffer); err != nil {
+					logger.Err(err).Msgf("Failed to marshal the infra command buffer of cluster %q", cluster)
+					continue clusters
+				}
+				if err := s.store.UpdateConfig(ctx, scheduled); err != nil {
+					logger.Err(err).Msgf("Failed to move published infra tasks of cluster %q to InProgress", cluster)
+				}
+				break clusters
+			}
+
+			// The buffer works on its tasks across the rounds, which end with the InFlight tasks.
+			anyError = anyError || infraTasksFailed(buffer)
+
+			// Tasks of the buffer whose publishing failed keep the cluster from being done, so
+			// that publishing them is retried on the next tick.
+			unpublished := hasTasksToPublish(buffer)
+
 			if state.State.Status == spec.Workflow_DONE.String() {
-				clustersDone++
+				if !unpublished {
+					clustersDone++
+				}
 				continue clusters
 			}
 
 			if state.State.Status == spec.Workflow_ERROR.String() {
 				// We count as done as no further work will be done with
 				// this cluster even though the state is in error.
-				clustersDone++
+				if !unpublished {
+					clustersDone++
+				}
 				anyError = true
 				continue clusters
 			}
@@ -99,6 +139,7 @@ func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
 					event.Task,
 					event.CurrentStage,
 					pipeline,
+					buffer,
 				)
 				if err != nil {
 					// unexpected but we don't crash the service just ignore and continue.
@@ -108,7 +149,7 @@ func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
 
 				logger.Debug().Msgf("Publishing msg %q to subject %q", event.Id, msg.Subject)
 
-				ack, err := s.nts.client.JetStream().PublishMsg(ctx, &msg)
+				ack, err := s.publisher.PublishMsg(ctx, &msg)
 				if err != nil {
 					logger.Err(err).Msgf("failed to publish task for cluster %q", cluster)
 					// failed to publish the message to the queue, unsure what
@@ -320,6 +361,7 @@ func (s *Service) WatchForDoneOrErrorDocuments(ctx context.Context) error {
 			}
 
 			logger.Info().Msgf("Config has been successfully processed and moved to the %q state", manifest.Pending.String())
+			s.wakePending()
 			continue
 		}
 
@@ -341,11 +383,60 @@ func (s *Service) WatchForDoneOrErrorDocuments(ctx context.Context) error {
 	return nil
 }
 
+// hasTasksToPublish returns whether any task of the buffer waits to be published.
+func hasTasksToPublish(buffer map[string]*spec.InfraNodePool) bool {
+	for _, e := range buffer {
+		if e.GetTask().GetStatus() == spec.Workflow_WAIT_FOR_PICKUP {
+			return true
+		}
+	}
+	return false
+}
+
+// publishInfraTasks publishes the tasks of the buffer waiting to be picked up, on the current
+// state, and moves them to in progress. Returns whether any task was moved.
+func (s *Service) publishInfraTasks(ctx context.Context, inputManifestName, cluster string, current *spec.Clusters, buffer map[string]*spec.InfraNodePool) bool {
+	logger := loggerutils.WithProjectAndCluster(inputManifestName, cluster)
+
+	var moved bool
+	for _, key := range slices.Sorted(maps.Keys(buffer)) {
+		t := buffer[key].GetTask()
+		if t.GetStatus() != spec.Workflow_WAIT_FOR_PICKUP {
+			continue
+		}
+
+		if err := rebaseOnCurrent(t.Task, current); err != nil {
+			logger.Err(err).Msgf("Failed to rebase infra task %q on the current state", t.Id)
+			continue
+		}
+		task, err := proto.Marshal(t.Task)
+		if err != nil {
+			logger.Err(err).Msgf("Failed to marshal infra task %q", t.Id)
+			continue
+		}
+		msg, _, err := messageForStage(inputManifestName, cluster, t.Id, task, 0, infraTaskPipeline(t.Task), buffer)
+		if err != nil {
+			logger.Err(err).Msgf("Ignoring infra task %q", t.Id)
+			continue
+		}
+		if _, err := s.publisher.PublishMsg(ctx, &msg); err != nil {
+			logger.Err(err).Msgf("Failed to publish infra task %q", t.Id)
+			continue
+		}
+
+		logger.Info().Msgf("Moved infra task %q into the work queue %q: %s", t.Id, msg.Subject, t.Description)
+		t.Status = spec.Workflow_IN_PROGRESS
+		moved = true
+	}
+	return moved
+}
+
 func messageForStage(
 	inputManifestName, clusterName, eventID string,
 	marshalledTask []byte,
 	stage uint32,
 	pipeline []*spec.Stage,
+	buffer map[string]*spec.InfraNodePool,
 ) (nats.Msg, string, error) {
 	var (
 		task         spec.Task
@@ -357,6 +448,10 @@ func messageForStage(
 
 	if err := proto.Unmarshal(marshalledTask, &task); err != nil {
 		return nats.Msg{}, "", err
+	}
+
+	if update := task.GetUpdate(); update != nil {
+		update.RetainedNodes = retainedNodes(buffer, &task)
 	}
 
 	work.Task = &task

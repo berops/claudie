@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -25,6 +26,7 @@ func (s *Service) Handler(msg jetstream.Msg) {
 	handler := func() {
 		stores := Stores{
 			store: s.store,
+			wake:  s.wakePending,
 		}
 		handlerInner(
 			AckWait,
@@ -44,73 +46,22 @@ func handlerInner(
 	stores Stores,
 ) {
 	var (
-		// Messages are in the format (ID)-(SUBJECT)-(STAGE), this is to avoid duplicate
-		// messageId by NATS as the task moves through the pipeline, thus parse the ID.
-		subject  = msg.Subject()
-		parsedID = strings.Split(msg.Headers().Get(nats.MsgIdHdr), fmt.Sprintf("-%v-", subject))
-	)
-
-	if len(parsedID) < 2 {
-		parsedID = []string{parsedID[0], "unknown"}
-	}
-
-	var (
-		taskID            = msg.Headers().Get(natsutils.WorkID)
 		inputManifestName = msg.Headers().Get(natsutils.InputManifestName)
 		clusterName       = msg.Headers().Get(natsutils.ClusterName)
-		msgStage          = msg.Headers().Get(natsutils.Stage)
 
 		logger = log.With().
 			Str(natsutils.InputManifestName, inputManifestName).
 			Str(natsutils.ClusterName, clusterName).
-			Str(natsutils.WorkID, taskID).
-			Str(natsutils.Stage, msgStage).
-			Str(nats.MsgIdHdr, parsedID[0]).
-			Str("msg-from-subject", subject).
+			Str(natsutils.WorkID, msg.Headers().Get(natsutils.WorkID)).
+			Str(natsutils.Stage, msg.Headers().Get(natsutils.Stage)).
+			Str(nats.MsgIdHdr, msg.Headers().Get(nats.MsgIdHdr)).
+			Str("msg-from-subject", msg.Subject()).
 			Logger()
-
-		parsedEventStage uint32
 	)
 
-	if inputManifestName == "" {
-		logger.
-			Error().
-			Msg("Message pulled from jetstream has missing [InputManifestName], won't process")
-		discard(logger, msg)
-		return
-	}
-
-	if clusterName == "" {
-		logger.
-			Error().
-			Msg("Message pulled from jetstream has missing [ClusterName], won't process")
-		discard(logger, msg)
-		return
-	}
-
-	if taskID == "" {
-		logger.
-			Error().
-			Msg("Message pulled from jetstream has missing ID of the task for which it was scheduled, won't process")
-		discard(logger, msg)
-		return
-	}
-
-	if s, err := strconv.ParseInt(parsedID[1], 10, 64); err != nil || s < 0 || s > math.MaxUint32 {
-		logger.
-			Error().
-			Msg("Message pulled from jetstream has invalid stage, won't process")
-		discard(logger, msg)
-		return
-	} else {
-		parsedEventStage = uint32(s)
-	}
-
-	stage, ok := taskStageFromNatsSubject(subject)
-	if !ok {
-		logger.
-			Error().
-			Msg("Message pulled from jetstream has missing subject, won't process")
+	work, err := WorkFromMessage(msg.Subject(), msg.Headers(), msg.Data())
+	if err != nil {
+		logger.Err(err).Msg("Message pulled from jetstream is invalid, won't process")
 		discard(logger, msg)
 		return
 	}
@@ -119,26 +70,11 @@ func handlerInner(
 		logger.Warn().Msg("Failed to perform first Progress refresh")
 	}
 
-	var result spec.TaskResult
-	if err := proto.Unmarshal(msg.Data(), &result); err != nil {
-		logger.Err(err).Msg("Failed to unmarshal received message")
-		discard(logger, msg)
-		return
-	}
-
 	var (
 		// perform InProgress notification every 10th of an interval of the whole `ackWait`.
 		refreshTime    = max(ackWait*10/100, 100*time.Millisecond)
 		processingDone = make(chan struct{})
 		ctx, cancel    = context.WithCancel(context.Background())
-		work           = Work{
-			InputManifest: inputManifestName,
-			Cluster:       clusterName,
-			TaskID:        taskID,
-			TaskStage:     parsedEventStage,
-			Stage:         stage,
-			Result:        &result,
-		}
 	)
 
 	ctx = loggerutils.With(ctx, logger)
@@ -181,7 +117,6 @@ func handlerInner(
 	}
 
 	var (
-		err      error
 		retries  = 5
 		deadline = time.Now().Add(1 * time.Minute)
 	)
@@ -216,6 +151,51 @@ func discard(logger zerolog.Logger, msg jetstream.Msg) {
 	if err := msg.DoubleAck(ctx); err != nil {
 		logger.Err(err).Msg("failed to discard message, will wait for [AckWait] to expire for the re-delivery")
 	}
+}
+
+// WorkFromMessage parses the result of a stage of a task replied by a worker.
+func WorkFromMessage(subject string, headers nats.Header, data []byte) (Work, error) {
+	// Messages are in the format (ID)-(SUBJECT)-(STAGE), this is to avoid duplicate
+	// messageId by NATS as the task moves through the pipeline, thus parse the ID.
+	parsedID := strings.Split(headers.Get(nats.MsgIdHdr), fmt.Sprintf("-%v-", subject))
+	if len(parsedID) < 2 {
+		parsedID = []string{parsedID[0], "unknown"}
+	}
+
+	work := Work{
+		InputManifest: headers.Get(natsutils.InputManifestName),
+		Cluster:       headers.Get(natsutils.ClusterName),
+		TaskID:        headers.Get(natsutils.WorkID),
+	}
+
+	switch {
+	case work.InputManifest == "":
+		return Work{}, errors.New("missing [InputManifestName]")
+	case work.Cluster == "":
+		return Work{}, errors.New("missing [ClusterName]")
+	case work.TaskID == "":
+		return Work{}, errors.New("missing ID of the task for which it was scheduled")
+	}
+
+	stage, err := strconv.ParseInt(parsedID[1], 10, 64)
+	if err != nil || stage < 0 || stage > math.MaxUint32 {
+		return Work{}, errors.New("invalid stage")
+	}
+	work.TaskStage = uint32(stage)
+
+	kind, ok := taskStageFromNatsSubject(subject)
+	if !ok {
+		return Work{}, errors.New("unknown subject")
+	}
+	work.Stage = kind
+
+	var result spec.TaskResult
+	if err := proto.Unmarshal(data, &result); err != nil {
+		return Work{}, fmt.Errorf("failed to unmarshal result: %w", err)
+	}
+	work.Result = &result
+
+	return work, nil
 }
 
 // Maps the [natsutils.DefaultSubjects] to the [store.StageKind],

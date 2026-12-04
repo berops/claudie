@@ -1162,7 +1162,7 @@ func Test_generateMissingDynamicNode(t *testing.T) {
 		},
 	}
 
-	PopulateDynamicNodes("testing-1", np)
+	PopulateDynamicNodes("testing-1", np, nil)
 	assert.Equal(t, 4, len(np.Nodes))
 	assert.Equal(t, "testing-1-test-03", np.Nodes[2].Name)
 	assert.Equal(t, "testing-1-test-04", np.Nodes[3].Name)
@@ -1181,7 +1181,7 @@ func Test_generateMissingDynamicNode(t *testing.T) {
 		},
 	}
 
-	PopulateDynamicNodes("testing-2", np)
+	PopulateDynamicNodes("testing-2", np, nil)
 	assert.Equal(t, 3, len(np.Nodes))
 	assert.Equal(t, "testing-2-worker-test-03", np.Nodes[2].Name)
 	assert.Equal(t, spec.NodeType_worker, np.Nodes[2].NodeType)
@@ -1197,7 +1197,7 @@ func Test_generateMissingDynamicNode(t *testing.T) {
 		},
 	}
 
-	PopulateDynamicNodes("testing-2", np)
+	PopulateDynamicNodes("testing-2", np, nil)
 
 	assert.Equal(t, 3, len(np.Nodes))
 	assert.Equal(t, "testing-2-tt-02", np.Nodes[0].Name)

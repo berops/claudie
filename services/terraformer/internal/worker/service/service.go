@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/berops/claudie/internal/envs"
 	"github.com/berops/claudie/internal/grpcutils"
 	"github.com/berops/claudie/internal/natsutils"
+	cluster_builder "github.com/berops/claudie/services/terraformer/internal/worker/service/internal/cluster-builder"
 	"github.com/berops/claudie/services/terraformer/internal/worker/store"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -62,7 +65,29 @@ type Service struct {
 	done chan struct{}
 }
 
+// removeContents removes what the directory holds, keeping the directory, which may be a mount point.
+func removeContents(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func New(ctx context.Context, opts ...grpc.ServerOption) (*Service, error) {
+	// Working directories a killed process left behind hold the credentials of their providers.
+	if err := removeContents(cluster_builder.Output); err != nil {
+		return nil, fmt.Errorf("failed to remove leftover working directories at %q: %w", cluster_builder.Output, err)
+	}
+
 	listenerAddress := net.JoinHostPort("0.0.0.0", fmt.Sprintf("%v", Port))
 	listenerConfig := net.ListenConfig{}
 	listener, err := listenerConfig.Listen(ctx, "tcp", listenerAddress)

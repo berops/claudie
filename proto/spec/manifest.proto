@@ -55,6 +55,59 @@ message ClusterState {
   Workflow state = 4;
   TaskEvent inFlight = 5;
   Counters counters = 6;
+
+  // The infra command buffer: the infrastructure of dynamic nodepools that exists, or may
+  // exist, outside of the current state, keyed by "<cluster id>/<nodepool name>".
+  map<string, InfraNodePool> infraCommandBuffer = 7;
+}
+
+// InfraNodePool is the infrastructure of a dynamic nodepool of a kubernetes or loadbalancer
+// cluster tracked by the infra command buffer.
+message InfraNodePool {
+  // Phase is where the nodepool is in its lifecycle, while its infrastructure, or the common
+  // infrastructure it uses, may exist outside of the current state.
+  enum Phase {
+    // The nodepool is part of the current state. The buffer only tracks nodes being built or leaving.
+    JOINED = 0;
+    // The nodepool is being added while its common infrastructure is not known to exist: its
+    // register is scheduled, or failed.
+    REGISTERING = 1;
+    // The nodepool is being added and its common infrastructure exists.
+    COVERED = 2;
+    // The nodepool is being drained as a whole.
+    LEAVING = 3;
+    // The nodepool left the cluster, or was abandoned, and its own infrastructure is destroyed
+    // as a whole, with or without nodes.
+    DESTROYING = 4;
+    // The nodepool was destroyed, while the common infrastructure only it used still exists
+    // until an InFlight task removes it.
+    REMOVING = 5;
+  }
+
+  // Id of the kubernetes or loadbalancer cluster of the nodepool.
+  string clusterId = 1;
+  // The nodepool without nodes, for rendering its infrastructure.
+  NodePool nodepool = 2;
+  // Nodes leaving the cluster: from when their deletion is scheduled until it commits.
+  repeated Node leaving = 4;
+  // Nodes whose deletion from the kubernetes cluster committed, for the buffer to destroy.
+  repeated Node destroyable = 5;
+  // The task building or destroying nodes of the nodepool, if scheduled.
+  InfraTask task = 7;
+  // Desired nodes the buffer builds, whose infrastructure may exist.
+  repeated Node building = 8;
+  // Nodes the buffer built, waiting to be joined into the cluster by an InFlight task.
+  repeated Node built = 9;
+  // Where the nodepool is in its lifecycle.
+  Phase phase = 11;
+}
+
+// InfraTask is a task of the infra command buffer, worked on next to the InFlight task.
+message InfraTask {
+  string id = 1;
+  Task task = 2;
+  Workflow.Status status = 3;
+  string description = 4;
 }
 
 message Clusters {
@@ -813,6 +866,18 @@ message Update {
     UpgradeVersion upgradeVersion = 41;
     ReconcileContainerdConfig reconcileContainerdConfig = 42;
   }
+
+  // RetainedNodes are nodes and nodepools outside of the state of a cluster that other tasks build
+  // or remove.
+  message RetainedNodes {
+    // Nodepools holding only the retained nodes, or none for nodepools another task builds.
+    repeated NodePool nodepools = 1;
+  }
+
+  // Nodes and nodepools outside of the state of the clusters that other tasks build or remove,
+  // keyed by cluster id. Applying the clusters renders them, so that their infrastructure is
+  // kept until those tasks build or destroy it. Set only on the published task, never stored.
+  map<string, RetainedNodes> retainedNodes = 50;
 }
 
 // Deletes an existing kubernetes cluster along with its attached [LBcluster], if any.

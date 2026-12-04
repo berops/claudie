@@ -84,6 +84,43 @@ type ClusterState struct {
 	InFlight *TaskEvent `bson:"inFlight"`
 	State    Workflow   `bson:"state"`
 	Counters Counters   `bson:"counters"`
+
+	// InfraCommandBuffer holds the entries of the infra command buffer, ordered by their keys.
+	InfraCommandBuffer []InfraNodePool `bson:"infraCommandBuffer"`
+}
+
+// InfraNodePool is an entry of the infra command buffer. The nodepool and the task carry
+// credentials, so they are stored marshalled, as the current state is.
+type InfraNodePool struct {
+	ClusterId   string     `bson:"clusterId"`
+	Nodepool    string     `bson:"nodepool"`
+	Phase       string     `bson:"phase"`
+	Building    []Node     `bson:"building"`
+	Built       []Node     `bson:"built"`
+	Leaving     []Node     `bson:"leaving"`
+	Destroyable []Node     `bson:"destroyable"`
+	Task        *InfraTask `bson:"task"`
+	// NodepoolSpec is the marshalled [spec.NodePool].
+	NodepoolSpec []byte `bson:"nodepoolSpec"`
+}
+
+type Node struct {
+	Name          string `bson:"name"`
+	Private       string `bson:"private"`
+	Public        string `bson:"public"`
+	NodeType      string `bson:"nodeType"`
+	Username      string `bson:"username"`
+	Status        string `bson:"status"`
+	SSHPort       int32  `bson:"sshPort"`
+	WireguardPort int32  `bson:"wireguardPort"`
+}
+
+type InfraTask struct {
+	Id          string `bson:"id"`
+	Status      string `bson:"status"`
+	Description string `bson:"description"`
+	// Task is the marshalled [spec.Task].
+	Task []byte `bson:"task"`
 }
 
 type Counters struct {

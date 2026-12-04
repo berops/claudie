@@ -206,7 +206,7 @@ func TestScheduleDeletionsInNodePoolsPipelineShape(t *testing.T) {
 			wantNodes:    []string{"node-1"},
 		},
 		{
-			name:     "tracked dynamic nodepool with proxy also schedules the terraformer stage",
+			name:     "tracked dynamic nodepool with proxy only drains, leaving the destroy to the buffer",
 			nodepool: namedDynamicNodePool(p1),
 			diff:     NodePoolsDiffResult{PartiallyDeleted: NodePoolsViewType{p1: {"node-1"}}},
 			opts:     K8sNodeDeletionOptions{UseProxy: true},
@@ -216,10 +216,6 @@ func TestScheduleDeletionsInNodePoolsPipelineShape(t *testing.T) {
 				{
 					about:    "Configuring nodes of the cluster and its loadbalancers",
 					ansibler: proxyPasses,
-				},
-				{
-					about:       "Reconciling infrastructure for kubernetes cluster",
-					terraformer: []spec.StageTerraformer_SubPassKind{spec.StageTerraformer_UPDATE_NODEPOOLS},
 				},
 			},
 			wantNodepool: p1,
@@ -265,36 +261,12 @@ func TestScheduleDeletionsInNodePoolsPipelineShape(t *testing.T) {
 			wantNodes:        []string{"node-1", "node-2"},
 		},
 		{
-			name:     "whole dynamic nodepool sharing its group and region only destroys the nodepool",
-			nodepool: namedDynamicNodePool(p1),
-			others:   []*spec.NodePool{namedDynamicNodePool(p2)},
-			diff:     NodePoolsDiffResult{Deleted: NodePoolsViewType{p1: {"node-1"}}},
-			wantPipeline: []expectedStage{
-				kuberTrackedDelete,
-				kuberClusterDeleteWholeNodePool,
-				{
-					about:       "Reconciling infrastructure for kubernetes cluster",
-					terraformer: []spec.StageTerraformer_SubPassKind{spec.StageTerraformer_UPDATE_NODEPOOLS},
-				},
-			},
-			wantWithNodePool: true,
-			wantNodepool:     p1,
-			wantNodes:        []string{"node-1"},
-		},
-		{
-			name:     "last dynamic nodepool of its group also reconciles the common infrastructure",
+			name:     "whole dynamic nodepool only drains, leaving the destroy to the buffer",
 			nodepool: namedDynamicNodePool(p1),
 			diff:     NodePoolsDiffResult{Deleted: NodePoolsViewType{p1: {"node-1"}}},
 			wantPipeline: []expectedStage{
 				kuberTrackedDelete,
 				kuberClusterDeleteWholeNodePool,
-				{
-					about: "Reconciling infrastructure for kubernetes cluster",
-					terraformer: []spec.StageTerraformer_SubPassKind{
-						spec.StageTerraformer_UPDATE_NODEPOOLS,
-						spec.StageTerraformer_UPDATE_COMMON_INFRA,
-					},
-				},
 			},
 			wantWithNodePool: true,
 			wantNodepool:     p1,

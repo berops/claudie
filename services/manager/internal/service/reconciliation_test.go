@@ -259,3 +259,50 @@ func TestUpdateNodePoolCredentials(t *testing.T) {
 		})
 	}
 }
+
+// clearedDeletion returns the cluster state left by a deletion whose partial result already
+// cleared the whole infrastructure from its state.
+func clearedDeletion() *spec.ClusterState {
+	return &spec.ClusterState{
+		Current:  &spec.Clusters{LoadBalancers: &spec.LoadBalancers{}},
+		InFlight: &spec.TaskEvent{Task: &spec.Task{Do: &spec.Task_Delete{Delete: &spec.Delete{}}}},
+	}
+}
+
+func TestReconciliateCreatesClusterAfterDeletionClearedEverything(t *testing.T) {
+	control := dynamicNodePool(awsProvider("access", "secret"))
+	control.Name, control.IsControl = "ctrl", true
+	control.Nodes = []*spec.Node{{Name: "ctrl-01"}}
+	desired := &spec.Clusters{
+		K8S: &spec.K8Scluster{
+			ClusterInfo:       &spec.ClusterInfo{Name: "sim", Hash: "abcdefg", NodePools: []*spec.NodePool{control}},
+			InstallationProxy: &spec.InstallationProxy{Mode: "default"},
+		},
+		LoadBalancers: &spec.LoadBalancers{},
+	}
+	pending := &spec.Config{Name: "sim", Clusters: map[string]*spec.ClusterState{"sim": clearedDeletion()}}
+
+	reconciliate(pending, map[string]*spec.Clusters{"sim": desired})
+	if got := pending.Clusters["sim"].GetInFlight().GetTask().GetCreate(); got == nil {
+		t.Fatalf("task scheduled after the deletion cleared everything = %v, want the creation of the cluster", pending.Clusters["sim"].GetInFlight().GetTask())
+	}
+}
+
+func TestReconciliateDropsDeletionThatClearedEverything(t *testing.T) {
+	pending := &spec.Config{Name: "sim", Clusters: map[string]*spec.ClusterState{"sim": clearedDeletion()}}
+
+	reconciliate(pending, map[string]*spec.Clusters{})
+	if got := pending.Clusters["sim"].GetInFlight(); got != nil {
+		t.Fatalf("InFlight task after the deletion cleared everything = %v, want none", got)
+	}
+}
+
+func TestBuildsAddedNodesWaitsForLoadBalancerNodes(t *testing.T) {
+	var diff DiffResult
+	diff.LoadBalancers.Modified = map[string]ModifiedLoadBalancer{
+		"lb": {Dynamic: NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{"lbp": {"lbp-02"}}}},
+	}
+	if !buildsAddedNodes(diff) {
+		t.Fatalf("buildsAddedNodes with node lbp-02 added to loadbalancer lb = false, want true")
+	}
+}

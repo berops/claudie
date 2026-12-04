@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/berops/claudie/api/manifest"
 	"github.com/berops/claudie/internal/loggerutils"
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
@@ -30,6 +31,8 @@ type (
 
 	Stores struct {
 		store store.Store
+		// wake asks the Pending watcher to run soon; nil does nothing.
+		wake func()
 	}
 )
 
@@ -70,9 +73,12 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) (acknowledge boo
 	}
 
 	if cluster.InFlight == nil || (cluster.InFlight.Id != work.TaskID) {
-		logger.Warn().Msg("Recevied task for cluster does not match, ignoring.")
-		acknowledge = true
-		metrics.NatsMsgsAcknowledged.Inc()
+		acknowledge = processInfraTask(ctx, logger, im, cluster, stores, work)
+		if acknowledge {
+			metrics.NatsMsgsAcknowledged.Inc()
+		} else {
+			metrics.NatsMsgsUnAcknowledged.Inc()
+		}
 		return
 	}
 
@@ -234,6 +240,71 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) (acknowledge boo
 	metrics.NatsMsgsAcknowledged.Inc()
 	metrics.TasksFinishedOk.Inc()
 	return
+}
+
+// processInfraTask records the result of a task of the buffer of the cluster, ignoring results
+// of tasks no longer worked on.
+func processInfraTask(
+	ctx context.Context,
+	logger zerolog.Logger,
+	im *store.Config,
+	cluster *store.ClusterState,
+	stores Stores,
+	work Work,
+) (acknowledge bool) {
+	buffer, err := store.ConvertToGRPCInfraCommandBuffer(cluster.InfraCommandBuffer)
+	if err != nil {
+		logger.Err(err).Msg("Failed to unmarshal the infra command buffer")
+		return false
+	}
+
+	// The result may arrive before the task was moved to in progress.
+	key, ok := infraTaskOf(buffer, work.TaskID)
+	if !ok || work.TaskStage != 0 || work.Stage != store.Terraformer || buffer[key].Task.Status == spec.Workflow_ERROR {
+		logger.Warn().Msg("Received task for cluster does not match, ignoring.")
+		return true
+	}
+
+	if err := work.Result.Error; err != nil {
+		logger.Warn().Msgf("Infra task %q failed: %s", work.TaskID, err.Description)
+		PopulateTaskErrorCounters(buffer[key].Task.Task, &cluster.Counters)
+		failInfraTask(buffer, key, err.Description)
+	} else {
+		current, err := store.ConvertToGRPCClusters(cluster.Current)
+		if err != nil {
+			logger.Err(err).Msg("Failed to unmarshal the current state")
+			return false
+		}
+		logger.Info().Msgf("Infra task %q finished", work.TaskID)
+		if err := completeInfraTask(buffer, key, current, work.Result); err != nil {
+			logger.Err(err).Msgf("Failed to consume the result of infra task %q", work.TaskID)
+			failInfraTask(buffer, key, err.Error())
+		}
+	}
+
+	if cluster.InfraCommandBuffer, err = store.ConvertFromGRPCInfraCommandBuffer(buffer); err != nil {
+		logger.Err(err).Msg("Failed to marshal the infra command buffer")
+		return false
+	}
+	if err := stores.store.UpdateConfig(ctx, im); err != nil {
+		if errors.Is(err, store.ErrNotFoundOrDirty) {
+			logger.Warn().Msg("Failed to update InputManifest, dirty write")
+		} else {
+			logger.Err(err).Msg("Failed to update InputManifest")
+		}
+		return false
+	}
+	// A task waiting for the buffer keeps its manifest in Pending.
+	if im.Manifest.State == manifest.Pending.String() {
+		stores.wakePending()
+	}
+	return true
+}
+
+func (s Stores) wakePending() {
+	if s.wake != nil {
+		s.wake()
+	}
 }
 
 func processTaskWithError(
@@ -450,29 +521,37 @@ func propagateInFlightState(state *store.ClusterState) error {
 
 	PopulateTaskSuccessCounters(t, &state.Counters)
 
-	// If this was a task that was scheduled in front
-	// of a previous task, replace the old state there with
-	// 'this' state, as 'this' state is build upon that previous
-	// task state but a higher priority task needed to be worked on
-	// first. Do no propagate the state to the 'current state' but
-	// rather to the lower priority task which will be worked on next
-	// so that it has the updated state.
-	if state.InFlight.LowerPriority != nil {
-		t, err := store.ConvertToGRPCTask(state.InFlight.LowerPriority.Task)
-		if err != nil {
+	buffer, err := store.ConvertToGRPCInfraCommandBuffer(state.InfraCommandBuffer)
+	if err != nil {
+		return err
+	}
+	committed, err := store.ConvertToGRPCClusters(state.Current)
+	if err != nil {
+		return err
+	}
+
+	inFront := state.InFlight.LowerPriority != nil
+	if !inFront {
+		withoutCarriedNodePools(s, committed, t.GetUpdate())
+	}
+	releaseCommitted(buffer, t, s, !inFront)
+	if state.InfraCommandBuffer, err = store.ConvertFromGRPCInfraCommandBuffer(buffer); err != nil {
+		return err
+	}
+
+	// A task scheduled in front of others commits only what it removed, into the current
+	// state and into the state of each task behind it, which keeps its own changes.
+	if inFront {
+		removed := removedBy(t)
+		for te := state.InFlight.LowerPriority; te != nil; te = te.LowerPriority {
+			if err := rebaseOnRemoval(te, removed); err != nil {
+				return err
+			}
+		}
+		removed.removeFrom(committed)
+		if state.Current, err = store.ConvertFromGRPCClusters(committed); err != nil {
 			return err
 		}
-
-		// The above result from [spec.Task.MutableClusters] is not
-		// used any further in this branch.
-		t.ReplaceClusters(s)
-
-		changed, err := store.ConvertFromGRPCTask(t)
-		if err != nil {
-			return err
-		}
-
-		state.InFlight.LowerPriority.Task = changed
 		return nil
 	}
 
@@ -482,6 +561,24 @@ func propagateInFlightState(state *store.ClusterState) error {
 	}
 
 	state.Current = cs
+	return nil
+}
+
+// rebaseOnRemoval removes from the state of the task what a task scheduled in front of it removed.
+func rebaseOnRemoval(te *store.TaskEvent, removed removal) error {
+	task, err := store.ConvertToGRPCTask(te.Task)
+	if err != nil {
+		return err
+	}
+	clusters, err := task.MutableClusters()
+	if err != nil {
+		return err
+	}
+	removed.removeFrom(clusters)
+	task.ReplaceClusters(clusters)
+	if te.Task, err = store.ConvertFromGRPCTask(task); err != nil {
+		return err
+	}
 	return nil
 }
 

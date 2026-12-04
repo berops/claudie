@@ -63,6 +63,8 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 		// It is guaranteed by validation, that within a single InputManifest
 		// no two clusters (including LB) can share the same name.
 		current := pending.Clusters[cluster].GetCurrent()
+		// Nodepools outside of the current state keep their names and immutable state until joined.
+		existing := withOutsideNodePools(current, pending.Clusters[cluster].GetInfraCommandBuffer())
 
 		// Resolve references to same nodopool types used in both
 		// states, current and desired.
@@ -70,7 +72,7 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 		// This function decides which nodepools of the same type are
 		// going to be kept in the desired state based on the number
 		// of references.
-		resolveDynamicNodePoolReferences(&m, current, desired)
+		resolveDynamicNodePoolReferences(&m, existing, desired)
 
 		// Deduplicate, static node names. Contrary to how dynamic node works, static
 		// nodes are identified via the Public endpoint. The name that is assigned to
@@ -91,7 +93,7 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 			// thus once it is assigned it must not changed.
 			//
 			// The transfer may possibly overwrite any existing state in [desired].
-			transferImmutableState(current, desired)
+			transferImmutableState(existing, desired)
 
 			// After transferring the current state, for autoscaled nodepools
 			// the `TargetSize` and `Counts` may not reconcile eventually
@@ -110,13 +112,13 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 		// individual nodepools at this step, as we need information about the
 		// current state so that we do not generate the same cidr for the same
 		// Provider/Region pair multiple times, avoiding conflicts.
-		if err := generateMissingCIDR(current, desired); err != nil {
+		if err := generateMissingCIDR(existing, desired); err != nil {
 			return fmt.Errorf("failed to generate CIDRs for nodepools: %w", err)
 		}
 	}
 
 	// 4. After step 3. there can still be missing state that needs to be populated.
-	for _, desired := range desiredState {
+	for cluster, desired := range desiredState {
 		if err := PopulateSSHKeys(desired); err != nil {
 			return err
 		}
@@ -127,7 +129,7 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 		// After transferring the existing state we fill the remaining
 		// missing dynamic nodes, as the [spec.DynamicNodePool.Count]
 		// could have changed.
-		PopulateDynamicNodesForClusters(desired)
+		PopulateDynamicNodesForClusters(desired, pending.Clusters[cluster].GetInfraCommandBuffer())
 
 		// validation of the Manifest assures that the number of
 		// roles is limited and that we will always be able to

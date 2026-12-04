@@ -50,20 +50,6 @@ type (
 
 		// Diagnostics during the processing of the received [Work.Task]
 		Diagnostics *Diagnostics
-
-		// Shared is shared among all of the passes of a single [Work].
-		Shared *Shared
-	}
-
-	// Shared holds information that needs to be passed between the
-	// individual passes of a single [Work]. Every retry of a [Work]
-	// replays all of its passes from the start, so it is rebuilt the
-	// same way on each attempt.
-	Shared struct {
-		// DeletedLoadBalancerNodePool holds the loadbalancer nodepool removed
-		// from the state by an UPDATE_NODEPOOLS pass, so that the following
-		// passes can still work with it after it was removed from the state.
-		DeletedLoadBalancerNodePool *spec.NodePool
 	}
 
 	Diagnostics []error
@@ -92,9 +78,6 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) *spec.TaskResult
 		// state the current state of the progress in [Work].
 		// Start with None and update result as passes make changes.
 		result = spec.TaskResult{Result: &spec.TaskResult_None_{None: new(spec.TaskResult_None)}}
-
-		// shared among all of the passes.
-		shared Shared
 	)
 
 passes:
@@ -114,7 +97,6 @@ passes:
 			Task:        work.Task,
 			Result:      &result,
 			Diagnostics: &diags,
-			Shared:      &shared,
 		}
 		last := len(diags)
 
@@ -137,6 +119,9 @@ passes:
 		case spec.StageTerraformer_UPDATE_NODEPOOLS:
 			logger.Info().Msg("Updating nodepools infrastructure")
 			reconcileNodePoolsInfrastructure(logger, stores, work.InputManifestName, processlimit, tracker)
+		case spec.StageTerraformer_UPDATE_DNS:
+			logger.Info().Msg("Reconciling DNS records")
+			reconcileDns(logger, work.InputManifestName, processlimit, tracker)
 		default:
 			logger.Warn().Msg("Stage not recognized, skipping")
 			continue
@@ -178,4 +163,10 @@ passes:
 	}
 
 	return &result
+}
+
+// retainedNodePools returns the nodes and nodepools outside of the state of the cluster with
+// the passed in id that other tasks build or remove, which applying the cluster keeps rendered.
+func retainedNodePools(task *spec.Task, clusterID string) []*spec.NodePool {
+	return task.GetUpdate().GetRetainedNodes()[clusterID].GetNodepools()
 }

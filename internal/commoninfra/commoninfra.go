@@ -131,23 +131,27 @@ func Regions(nps []*spec.NodePool) []Region {
 //
 // For static nodepools false is always returned.
 func NeedsCommonInfra(nps []*spec.NodePool, np *spec.NodePool) bool {
-	g, ok := GroupOf(np)
+	if _, ok := GroupOf(np); !ok {
+		return false
+	}
+	return !slices.ContainsFunc(nps, func(other *spec.NodePool) bool {
+		return other.Name != np.Name && SameCommonInfra(other, np)
+	})
+}
+
+// SameCommonInfra reports whether both dynamic nodepools share their [Group] and
+// [Region], and thus the common networking infrastructure. For static nodepools
+// false is returned.
+func SameCommonInfra(a, b *spec.NodePool) bool {
+	ga, ok := GroupOf(a)
 	if !ok {
 		return false
 	}
-	r, _ := RegionOf(np)
-
-	for _, other := range nps {
-		if other.Name == np.Name {
-			continue
-		}
-		og, ok := GroupOf(other)
-		if !ok || og != g {
-			continue
-		}
-		if or, _ := RegionOf(other); or == r {
-			return false
-		}
+	gb, ok := GroupOf(b)
+	if !ok || ga != gb {
+		return false
 	}
-	return true
+	ra, _ := RegionOf(a)
+	rb, _ := RegionOf(b)
+	return ra == rb
 }

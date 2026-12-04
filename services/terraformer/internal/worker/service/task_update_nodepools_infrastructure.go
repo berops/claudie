@@ -48,8 +48,6 @@ func reconcileNodePoolsInfrastructure(
 		deleteKubernetesNodes(logger, stores, projectName, processLimit, state, delta.DeletedK8SNodes, tracker)
 	case *spec.Update_TfAddLoadBalancerNodes:
 		addLoadBalancerNodes(logger, projectName, processLimit, state, delta.TfAddLoadBalancerNodes, tracker)
-	case *spec.Update_TfDeleteLoadBalancerNodes:
-		deleteLoadBalancerNodes(logger, stores, projectName, processLimit, state, delta.TfDeleteLoadBalancerNodes, tracker)
 	case *spec.Update_DeletedLoadBalancerNodes_:
 		deletedLoadBalancerNodes(logger, stores, projectName, processLimit, state, delta.DeletedLoadBalancerNodes, tracker)
 	default:
@@ -77,6 +75,7 @@ func addKubernetesNodes(
 			Cluster:           k8s,
 			ExportPort6443:    clusters.FindLoadBalancerApiServerEndpoint(state.LoadBalancers) == nil,
 			SpawnProcessLimit: processLimit,
+			Retained:          retainedNodePools(tracker.Task, k8s.ClusterInfo.Id()),
 		}
 		target string
 	)
@@ -161,6 +160,7 @@ func deleteKubernetesNodes(
 			Cluster:           state.K8S,
 			ExportPort6443:    clusters.FindLoadBalancerApiServerEndpoint(state.LoadBalancers) == nil,
 			SpawnProcessLimit: processLimit,
+			Retained:          retainedNodePools(tracker.Task, state.K8S.ClusterInfo.Id()),
 		}
 	)
 
@@ -221,6 +221,7 @@ func addLoadBalancerNodes(
 			ProjectName:       projectName,
 			Cluster:           current,
 			SpawnProcessLimit: processLimit,
+			Retained:          retainedNodePools(tracker.Task, current.ClusterInfo.Id()),
 		}
 		target string
 	)
@@ -270,88 +271,8 @@ func addLoadBalancerNodes(
 	update.Commit()
 }
 
-func deleteLoadBalancerNodes(
-	logger zerolog.Logger,
-	stores Stores,
-	projectName string,
-	processLimit *semaphore.Weighted,
-	state *spec.Update_State,
-	del *spec.Update_TerraformerDeleteLoadBalancerNodes,
-	tracker Tracker,
-) {
-	logger.Info().Msg("Deleting LoadBalancer Nodes")
-
-	idx := clusters.IndexLoadbalancerById(del.Handle, state.LoadBalancers)
-	if idx < 0 {
-		logger.
-			Warn().
-			Msgf("Can't delete nodes for loadbalancer %q that is missing from the received state", del.Handle)
-		return
-	}
-
-	var (
-		ctx     = context.Background()
-		current = state.LoadBalancers[idx]
-		lb      = loadbalancer.LBcluster{
-			ProjectName:       projectName,
-			Cluster:           current,
-			SpawnProcessLimit: processLimit,
-		}
-	)
-
-	logger = logger.With().Str("cluster", lb.Id()).Logger()
-
-	if del.WithNodePool {
-		deleted := nodepools.FindByName(del.Nodepool, current.ClusterInfo.NodePools)
-		if deleted == nil {
-			logger.
-				Warn().
-				Msgf("Can't delete nodepool %q as the nodepool is missing from the received state", del.Nodepool)
-			return
-		}
-
-		// The nodepool is removed from the state and remembered for the following
-		// UPDATE_COMMON_INFRA pass, which will no longer find it in the state.
-		current.ClusterInfo.NodePools = nodepools.DeleteByName(current.ClusterInfo.NodePools, del.Nodepool)
-		tracker.Shared.DeletedLoadBalancerNodePool = deleted
-
-		if err := lb.DestroyNodePoolOnly(ctx, logger, deleted, stores.s3); err != nil {
-			logger.Err(err).Msgf("Failed to destroy nodepool %q", deleted.Name)
-			tracker.Diagnostics.Push(err)
-			return
-		}
-	} else {
-		np := nodepools.FindByName(del.Nodepool, current.ClusterInfo.NodePools)
-		if np == nil {
-			logger.
-				Warn().
-				Msgf(
-					"Can't delete nodes from nodepool %q as the nodepool is missing from the received state",
-					del.Nodepool,
-				)
-			return
-		}
-
-		nodepools.DeleteNodes(np, del.Nodes)
-		if err := lb.NodePools(ctx, logger, del.Nodepool); err != nil {
-			logger.Err(err).Msgf("Failed to destroy nodes in nodepool %q", del.Nodepool)
-			tracker.Diagnostics.Push(err)
-			return
-		}
-	}
-
-	update := tracker.Result.Update()
-	update.Loadbalancers(lb.Cluster)
-	update.Commit()
-}
-
-// deletedLoadBalancerNodes handles a retried deletion of a whole loadbalancer nodepool.
-//
-// When a pass after the first UPDATE_NODEPOOLS pass of the deletion fails, the result
-// already contains the loadbalancer without the deleted nodepool. The manager consumes
-// it and rewrites the delta to [spec.Update_DeletedLoadBalancerNodes], carrying the
-// deleted nodepool, with which the stage is then retried. The state of the loadbalancer
-// no longer contains the deleted nodepool.
+// deletedLoadBalancerNodes destroys the infrastructure of the removed nodes, or of the whole
+// removed nodepool, of a loadbalancer. The state no longer contains what was removed.
 func deletedLoadBalancerNodes(
 	logger zerolog.Logger,
 	stores Stores,
@@ -362,14 +283,6 @@ func deletedLoadBalancerNodes(
 	tracker Tracker,
 ) {
 	logger.Info().Msg("Deleting LoadBalancer Nodes")
-
-	deleted := del.GetWhole().GetNodepool()
-	if deleted == nil {
-		logger.
-			Warn().
-			Msgf("Received deleted nodes of loadbalancer %q without a whole nodepool, which is not handled by the terraformer, ignoring", del.Handle)
-		return
-	}
 
 	idx := clusters.IndexLoadbalancerById(del.Handle, state.LoadBalancers)
 	if idx < 0 {
@@ -385,14 +298,29 @@ func deletedLoadBalancerNodes(
 			ProjectName:       projectName,
 			Cluster:           state.LoadBalancers[idx],
 			SpawnProcessLimit: processLimit,
+			Retained:          retainedNodePools(tracker.Task, state.LoadBalancers[idx].ClusterInfo.Id()),
 		}
 	)
 
 	logger = logger.With().Str("cluster", lb.Id()).Logger()
 
-	if err := lb.DestroyNodePoolOnly(ctx, logger, deleted, stores.s3); err != nil {
-		logger.Err(err).Msgf("Failed to destroy nodepool %q", deleted.Name)
-		tracker.Diagnostics.Push(err)
+	switch kind := del.Kind.(type) {
+	case *spec.Update_DeletedLoadBalancerNodes_Partial_:
+		if err := lb.NodePools(ctx, logger, kind.Partial.Nodepool); err != nil {
+			logger.Err(err).Msgf("Failed to destroy infrastructure for removed nodes of nodepool %q", kind.Partial.Nodepool)
+			tracker.Diagnostics.Push(err)
+			return
+		}
+	case *spec.Update_DeletedLoadBalancerNodes_Whole:
+		if err := lb.DestroyNodePoolOnly(ctx, logger, kind.Whole.Nodepool, stores.s3); err != nil {
+			logger.Err(err).Msgf("Failed to destroy nodepool %q", kind.Whole.Nodepool.GetName())
+			tracker.Diagnostics.Push(err)
+			return
+		}
+	default:
+		logger.
+			Warn().
+			Msgf("Received deleted nodes of loadbalancer %q with an invalid kind %T, ignoring", del.Handle, kind)
 		return
 	}
 

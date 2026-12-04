@@ -1,0 +1,601 @@
+package service
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/berops/claudie/internal/commoninfra"
+	"github.com/berops/claudie/internal/nodepools"
+	"github.com/berops/claudie/proto/pb/spec"
+	"github.com/google/uuid"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// infraTaskPipeline returns the only stage of the task of the buffer.
+func infraTaskPipeline(task *spec.Task) []*spec.Stage {
+	about := "Destroying VMs of removed nodes"
+	if builds(task.GetUpdate()) {
+		about = "Spawning VMs for new nodes"
+	}
+	return []*spec.Stage{{
+		StageKind: &spec.Stage_Terraformer{
+			Terraformer: &spec.StageTerraformer{
+				Description: &spec.StageDescription{
+					About:      "Reconciling infrastructure of nodepool",
+					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+				},
+				SubPasses: []*spec.StageTerraformer_SubPass{{
+					Kind:        spec.StageTerraformer_UPDATE_NODEPOOLS,
+					Description: &spec.StageDescription{About: about, ErrorLevel: spec.ErrorLevel_ERROR_FATAL},
+				}},
+			},
+		},
+	}}
+}
+
+// settleBuffer abandons the nodepools being added that are neither desired nor part of the
+// InFlight task, or of the tasks it was scheduled in front of, and hands the nodes the buffer
+// builds or built that are neither desired nor held by those tasks over to be destroyed. Nodes of
+// a nodepool the buffer tears down are not desired.
+func settleBuffer(buffer map[string]*spec.InfraNodePool, current, desired *spec.Clusters, inFlight *spec.TaskEvent) {
+	held := inFlightNodes(inFlight)
+	for key, e := range buffer {
+		if clusterNodePools(current, e.ClusterId) == nil || (e.Task != nil && e.Task.Status != spec.Workflow_ERROR) {
+			continue
+		}
+		want := desiredNodePool(desired, e)
+		if _, inTask := held[key]; adding(e) && want == nil && !inTask {
+			moveOrLog(e, abandoned)
+		}
+		kept := held[key]
+		if !tearingDown(e) {
+			kept = slices.Concat(kept, nodepools.NodeNames(want.GetNodes()))
+		}
+		undesired := func(n *spec.Node) bool {
+			if slices.Contains(kept, n.Name) {
+				return false
+			}
+			e.Destroyable = append(e.Destroyable, n)
+			return true
+		}
+		e.Built = slices.DeleteFunc(e.Built, undesired)
+		e.Building = slices.DeleteFunc(e.Building, undesired)
+
+		if done(e) {
+			delete(buffer, key)
+		}
+	}
+}
+
+// desiredNodePool returns the desired nodepool of the entry, if it is the nodepool the buffer holds.
+func desiredNodePool(desired *spec.Clusters, e *spec.InfraNodePool) *spec.NodePool {
+	nps := clusterNodePools(desired, e.ClusterId)
+	if nps == nil {
+		return nil
+	}
+	if np := nodepools.FindByName(e.Nodepool.Name, *nps); np != nil && holdsNodePool(e, np) {
+		return np
+	}
+	return nil
+}
+
+// inFlightNodes returns, keyed by buffer key, the names of the nodes of the nodepools the InFlight
+// task, and the tasks it was scheduled in front of, hold in their state or carry in their delta.
+// A nodepool without nodes is returned with an empty list.
+func inFlightNodes(inFlight *spec.TaskEvent) map[string][]string {
+	out := make(map[string][]string)
+	hold := func(clusterID string, np *spec.NodePool) {
+		if np != nil {
+			key := spec.InfraCommandBufferKey(clusterID, np.Name)
+			out[key] = append(out[key], nodepools.NodeNames(np.Nodes)...)
+		}
+	}
+	for te := inFlight; te != nil; te = te.LowerPriority {
+		update := te.GetTask().GetUpdate()
+		k8sID := update.GetState().GetK8S().GetClusterInfo().Id()
+		for _, np := range update.GetState().GetK8S().GetClusterInfo().GetNodePools() {
+			hold(k8sID, np)
+		}
+		for _, lb := range update.GetState().GetLoadBalancers() {
+			for _, np := range lb.GetClusterInfo().GetNodePools() {
+				hold(lb.ClusterInfo.Id(), np)
+			}
+		}
+		hold(k8sID, update.GetTfAddK8SNodes().GetNew().GetNodepool())
+		hold(k8sID, update.GetDeletedK8SNodes().GetWhole().GetNodepool())
+		hold(update.GetTfAddLoadBalancerNodes().GetHandle(), update.GetTfAddLoadBalancerNodes().GetNew().GetNodepool())
+		hold(update.GetDeletedLoadBalancerNodes().GetHandle(), update.GetDeletedLoadBalancerNodes().GetWhole().GetNodepool())
+	}
+	return out
+}
+
+// scheduleInfraTasks schedules for every nodepool of the clusters a task destroying it as a whole
+// once it is being destroyed, left the current state, the buffer keeps none of its nodes and no task
+// holds it, or else destroying its destroyable nodes once they left the current state. Once those
+// are gone, it schedules building its desired nodes that are missing and not held by the buffer,
+// as long as no task of the nodepool is worked on, the buffer neither tears it down nor holds it
+// with other common infrastructure, and its common infrastructure exists. Nodepools whose infrastructure the InFlight
+// task, or the task waiting for the buffer, changes are skipped, and nothing is scheduled
+// while the InFlight task was scheduled in front of another one. Returns whether any task was
+// scheduled.
+func scheduleInfraTasks(buffer map[string]*spec.InfraNodePool, current, desired *spec.Clusters, inFlight, waiting *spec.TaskEvent) bool {
+	if inFlight.GetLowerPriority() != nil || current.GetK8S() == nil {
+		return false
+	}
+	changed := changedNodePools(inFlight).with(changedNodePools(waiting))
+	if changed.all {
+		return false
+	}
+
+	idle := func(e *spec.InfraNodePool) bool { return e.GetTask() == nil || e.Task.Status == spec.Workflow_ERROR }
+
+	var scheduled bool
+	schedule := func(e *spec.InfraNodePool, task *spec.Task, description string) {
+		e.Task = &spec.InfraTask{Id: uuid.New().String(), Task: task, Status: spec.Workflow_WAIT_FOR_PICKUP, Description: description}
+		scheduled = true
+	}
+
+	held := inFlightNodes(inFlight)
+	for _, key := range slices.Sorted(maps.Keys(buffer)) {
+		e := buffer[key]
+		if clusterNodePools(current, e.ClusterId) == nil || !idle(e) || changed.of(e.ClusterId, e.Nodepool.Name) {
+			continue
+		}
+		switch _, inTask := held[key]; {
+		case e.Phase == phaseDestroying && len(keptNodes(e)) == 0 && !inCurrent(current, e) && !inTask:
+			schedule(e, destroyTask(current, e, true), fmt.Sprintf("Destroying nodepool %q", e.Nodepool.Name))
+		case len(e.Destroyable) > 0 && !stillCurrent(current, e):
+			schedule(e, destroyTask(current, e, false), fmt.Sprintf("Destroying %v removed nodes of nodepool %q", len(e.Destroyable), e.Nodepool.Name))
+		}
+	}
+
+	for _, clusterID := range clusterIDs(current) {
+		wanted := clusterNodePools(desired, clusterID)
+		if wanted == nil {
+			continue
+		}
+		for _, np := range nodepools.Dynamic(*wanted) {
+			e := buffer[spec.InfraCommandBufferKey(clusterID, np.Name)]
+			if !idle(e) || heldForTeardown(buffer, clusterID, np) || len(e.GetDestroyable()) > 0 || changed.of(clusterID, np.Name) {
+				continue
+			}
+			existing := nodepools.FindByName(np.Name, *clusterNodePools(current, clusterID))
+			if existing == nil && !hasCommonInfra(buffer, current, clusterID, np) {
+				continue
+			}
+
+			have := nodepools.NodeNames(slices.Concat(existing.GetNodes(), e.GetBuilt()))
+			held := heldNodeNames(buffer, clusterID, np.Name)
+			var missing []*spec.Node
+			for _, n := range np.Nodes {
+				if !slices.Contains(have, n.Name) && !slices.Contains(held, n.Name) {
+					missing = append(missing, &spec.Node{Name: n.Name, NodeType: n.NodeType, Status: n.Status})
+				}
+			}
+			if len(missing) == 0 {
+				continue
+			}
+
+			if e == nil && existing != nil {
+				e = bufferEntry(buffer, clusterID, existing, phaseJoined)
+			}
+			if e == nil {
+				e = bufferEntry(buffer, clusterID, np, phaseCovered)
+			}
+			e.Building = missing
+			schedule(e, buildTask(current, clusterID, np, existing != nil, missing), fmt.Sprintf("Building %v nodes of nodepool %q", len(missing), np.Name))
+		}
+	}
+	return scheduled
+}
+
+// clusterIDs returns the ids of the kubernetes cluster and of its loadbalancers.
+func clusterIDs(c *spec.Clusters) []string {
+	ids := []string{c.GetK8S().GetClusterInfo().Id()}
+	for _, lb := range c.GetLoadBalancers().GetClusters() {
+		ids = append(ids, lb.ClusterInfo.Id())
+	}
+	return ids
+}
+
+// nodePoolChanges are the nodepools whose infrastructure a task changes.
+type nodePoolChanges struct {
+	all       bool
+	clusters  map[string]bool // every nodepool of these clusters.
+	nodepools map[string]bool // keyed by buffer key.
+}
+
+func (c nodePoolChanges) of(clusterID, nodepool string) bool {
+	return c.all || c.clusters[clusterID] || c.nodepools[spec.InfraCommandBufferKey(clusterID, nodepool)]
+}
+
+// with returns the nodepools either of the changes change.
+func (c nodePoolChanges) with(other nodePoolChanges) nodePoolChanges {
+	out := nodePoolChanges{all: c.all || other.all, clusters: make(map[string]bool), nodepools: make(map[string]bool)}
+	for _, changes := range []nodePoolChanges{c, other} {
+		maps.Copy(out.clusters, changes.clusters)
+		maps.Copy(out.nodepools, changes.nodepools)
+	}
+	return out
+}
+
+// waitsForBuffer returns whether the task changes the infrastructure of a nodepool the buffer
+// still works on, which the task waits for. A failed task of the buffer is done with.
+func waitsForBuffer(buffer map[string]*spec.InfraNodePool, task *spec.TaskEvent) bool {
+	changed := changedNodePools(task)
+	for _, e := range buffer {
+		if e.GetTask() != nil && e.Task.Status != spec.Workflow_ERROR && changed.of(e.ClusterId, e.Nodepool.GetName()) {
+			return true
+		}
+	}
+	return false
+}
+
+// changedNodePools returns the nodepools whose infrastructure the task changes.
+func changedNodePools(inFlight *spec.TaskEvent) nodePoolChanges {
+	c := nodePoolChanges{clusters: make(map[string]bool), nodepools: make(map[string]bool)}
+	update := inFlight.GetTask().GetUpdate()
+	k8sID := update.GetState().GetK8S().GetClusterInfo().Id()
+	mark := func(clusterID, nodepool string) {
+		if nodepool != "" {
+			c.nodepools[spec.InfraCommandBufferKey(clusterID, nodepool)] = true
+		}
+	}
+	for _, stage := range inFlight.GetPipeline() {
+		for _, pass := range stage.GetTerraformer().GetSubPasses() {
+			switch pass.Kind {
+			case spec.StageTerraformer_BUILD_INFRASTRUCTURE, spec.StageTerraformer_DESTROY_INFRASTRUCTURE:
+				return nodePoolChanges{all: true}
+			case spec.StageTerraformer_UPDATE_INFRASTRUCTURE:
+				if _, refresh := update.GetDelta().(*spec.Update_None_); refresh {
+					return nodePoolChanges{all: true}
+				}
+				if del := update.GetDeleteLoadBalancer(); del != nil {
+					c.clusters[del.Handle] = true
+				}
+				mark(k8sID, update.GetTfMoveNodePoolToAutoscaled().GetNodepool())
+				mark(k8sID, update.GetTfMoveNodePoolFromAutoscaled().GetNodepool())
+			case spec.StageTerraformer_API_PORT_ON_KUBERNETES:
+				c.clusters[k8sID] = true
+			case spec.StageTerraformer_UPDATE_COMMON_INFRA:
+				// Applying the roles applies the whole common infrastructure, which may replace
+				// the resources its nodepools use.
+				if handle := changedRolesOf(update); handle != "" {
+					c.clusters[handle] = true
+				}
+			case spec.StageTerraformer_UPDATE_NODEPOOLS:
+				k8s, lb := update.GetTfAddK8SNodes(), update.GetTfAddLoadBalancerNodes()
+				mark(k8sID, k8s.GetExisting().GetNodepool())
+				mark(k8sID, k8s.GetNew().GetNodepool().GetName())
+				mark(lb.GetHandle(), lb.GetExisting().GetNodepool())
+				mark(lb.GetHandle(), lb.GetNew().GetNodepool().GetName())
+			}
+		}
+	}
+	return c
+}
+
+// changedRolesOf returns the loadbalancer whose roles the update changes, if any.
+func changedRolesOf(update *spec.Update) string {
+	switch delta := update.GetDelta().(type) {
+	case *spec.Update_TfAddLoadBalancerRoles:
+		return delta.TfAddLoadBalancerRoles.Handle
+	case *spec.Update_DeleteLoadBalancerRoles_:
+		return delta.DeleteLoadBalancerRoles.Handle
+	case *spec.Update_TfReplaceRoleExternalSettings:
+		return delta.TfReplaceRoleExternalSettings.Handle
+	default:
+		return ""
+	}
+}
+
+// inCurrent returns whether the current state holds the nodepool of the entry.
+func inCurrent(current *spec.Clusters, e *spec.InfraNodePool) bool {
+	nps := clusterNodePools(current, e.ClusterId)
+	return nps != nil && nodepools.FindByName(e.Nodepool.Name, *nps) != nil
+}
+
+// stillCurrent returns whether the current state still holds destroyable nodes of the entry,
+// whose VMs must not be destroyed while it does.
+func stillCurrent(current *spec.Clusters, e *spec.InfraNodePool) bool {
+	nps := clusterNodePools(current, e.ClusterId)
+	nodes := nodepools.NodeNames(nodepools.FindByName(e.Nodepool.Name, *nps).GetNodes())
+	return slices.ContainsFunc(e.Destroyable, func(n *spec.Node) bool { return slices.Contains(nodes, n.Name) })
+}
+
+// keptNodes returns the nodes of the entry the buffer keeps: those being built, built or leaving.
+func keptNodes(e *spec.InfraNodePool) []*spec.Node {
+	return slices.Concat(e.Built, e.Building, e.Leaving)
+}
+
+// destroyTask returns the task destroying the nodepool of the entry as a whole, or else its
+// destroyable nodes. A nodepool that is not part of the current state is rendered with the nodes
+// the buffer keeps, even without any.
+func destroyTask(current *spec.Clusters, e *spec.InfraNodePool, whole bool) *spec.Task {
+	state := proto.Clone(current).(*spec.Clusters)
+	nps := clusterNodePools(state, e.ClusterId)
+
+	var destroyed *spec.NodePool
+	switch {
+	case whole:
+		destroyed = nodepools.WithoutNodes(e.Nodepool)
+		destroyed.Nodes = nodepools.CloneNodes(e.Destroyable)
+	case nodepools.FindByName(e.Nodepool.Name, *nps) == nil:
+		np := nodepools.WithoutNodes(e.Nodepool)
+		np.Nodes = nodepools.CloneNodes(keptNodes(e))
+		*nps = append(*nps, np)
+	}
+
+	update := &spec.Update{State: &spec.Update_State{K8S: state.K8S, LoadBalancers: state.GetLoadBalancers().GetClusters()}}
+	setDeletedNodes(update, e.ClusterId, e.Nodepool.Name, nodepools.CloneNodes(e.Destroyable), destroyed)
+	return &spec.Task{Do: &spec.Task_Update{Update: update}}
+}
+
+// rebaseOnCurrent replaces the state of the task with the current state, keeping the nodepools
+// outside of it the task renders, as an InFlight task may have committed since it was scheduled.
+func rebaseOnCurrent(task *spec.Task, current *spec.Clusters) error {
+	scheduled, err := task.MutableClusters()
+	if err != nil {
+		return err
+	}
+	state := proto.Clone(current).(*spec.Clusters)
+	for _, clusterID := range clusterIDs(scheduled) {
+		nps := clusterNodePools(state, clusterID)
+		if nps == nil {
+			continue
+		}
+		for _, np := range *clusterNodePools(scheduled, clusterID) {
+			if nodepools.FindByName(np.Name, *nps) == nil {
+				*nps = append(*nps, np)
+			}
+		}
+	}
+	task.ReplaceClusters(state)
+	return nil
+}
+
+// buildTask returns the task building the passed in nodes of the desired nodepool of the cluster.
+func buildTask(current *spec.Clusters, clusterID string, desired *spec.NodePool, existing bool, nodes []*spec.Node) *spec.Task {
+	state := proto.Clone(current).(*spec.Clusters)
+	var created *spec.NodePool
+	if !existing {
+		created = nodepools.WithoutNodes(desired)
+		created.GetDynamicNodePool().Count = desired.GetDynamicNodePool().GetCount()
+		created.Nodes = nodes
+	}
+
+	update := &spec.Update{State: &spec.Update_State{K8S: state.K8S, LoadBalancers: state.GetLoadBalancers().GetClusters()}}
+	setAddedNodes(update, clusterID, desired.Name, nodes, created)
+	return &spec.Task{Do: &spec.Task_Update{Update: update}}
+}
+
+// setDeletedNodes sets the delta of the update to the destroyed nodes of the nodepool of the
+// cluster, or to the whole destroyed nodepool if passed in.
+func setDeletedNodes(update *spec.Update, clusterID, nodepool string, nodes []*spec.Node, whole *spec.NodePool) {
+	if clusterID == update.GetState().GetK8S().GetClusterInfo().Id() {
+		del := new(spec.Update_DeletedK8SNodes)
+		if whole != nil {
+			del.Kind = &spec.Update_DeletedK8SNodes_Whole{Whole: &spec.Update_DeletedK8SNodes_WholeNodePool{Nodepool: whole}}
+		} else {
+			del.Kind = &spec.Update_DeletedK8SNodes_Partial_{Partial: &spec.Update_DeletedK8SNodes_Partial{Nodepool: nodepool, Nodes: nodes}}
+		}
+		update.Delta = &spec.Update_DeletedK8SNodes_{DeletedK8SNodes: del}
+		return
+	}
+	del := &spec.Update_DeletedLoadBalancerNodes{Handle: clusterID}
+	if whole != nil {
+		del.Kind = &spec.Update_DeletedLoadBalancerNodes_Whole{Whole: &spec.Update_DeletedLoadBalancerNodes_WholeNodePool{Nodepool: whole}}
+	} else {
+		del.Kind = &spec.Update_DeletedLoadBalancerNodes_Partial_{Partial: &spec.Update_DeletedLoadBalancerNodes_Partial{Nodepool: nodepool, Nodes: nodes}}
+	}
+	update.Delta = &spec.Update_DeletedLoadBalancerNodes_{DeletedLoadBalancerNodes: del}
+}
+
+// setAddedNodes sets the delta of the update to building the nodes of the existing nodepool of
+// the cluster, or to building the created nodepool if passed in.
+func setAddedNodes(update *spec.Update, clusterID, nodepool string, nodes []*spec.Node, created *spec.NodePool) {
+	if clusterID == update.GetState().GetK8S().GetClusterInfo().Id() {
+		add := new(spec.Update_TerraformerAddK8SNodes)
+		if created != nil {
+			add.Kind = &spec.Update_TerraformerAddK8SNodes_New_{New: &spec.Update_TerraformerAddK8SNodes_New{Nodepool: created}}
+		} else {
+			add.Kind = &spec.Update_TerraformerAddK8SNodes_Existing_{Existing: &spec.Update_TerraformerAddK8SNodes_Existing{Nodepool: nodepool, Nodes: nodes}}
+		}
+		update.Delta = &spec.Update_TfAddK8SNodes{TfAddK8SNodes: add}
+		return
+	}
+	add := &spec.Update_TerraformerAddLoadBalancerNodes{Handle: clusterID}
+	if created != nil {
+		add.Kind = &spec.Update_TerraformerAddLoadBalancerNodes_New_{New: &spec.Update_TerraformerAddLoadBalancerNodes_New{Nodepool: created}}
+	} else {
+		add.Kind = &spec.Update_TerraformerAddLoadBalancerNodes_Existing_{Existing: &spec.Update_TerraformerAddLoadBalancerNodes_Existing{Nodepool: nodepool, Nodes: nodes}}
+	}
+	update.Delta = &spec.Update_TfAddLoadBalancerNodes{TfAddLoadBalancerNodes: add}
+}
+
+// builds returns whether the update builds nodes of a nodepool.
+func builds(update *spec.Update) bool {
+	return update.GetTfAddK8SNodes() != nil || update.GetTfAddLoadBalancerNodes() != nil
+}
+
+// deletedNodes returns whether the update destroys a whole nodepool, or else the nodes it destroys.
+func deletedNodes(update *spec.Update) (whole bool, nodes []string) {
+	if del := update.GetDeletedK8SNodes(); del != nil {
+		return del.GetWhole() != nil, nodepools.NodeNames(del.GetPartial().GetNodes())
+	}
+	del := update.GetDeletedLoadBalancerNodes()
+	return del.GetWhole() != nil, nodepools.NodeNames(del.GetPartial().GetNodes())
+}
+
+// infraTaskOf returns the key of the entry whose task has the passed in id.
+func infraTaskOf(buffer map[string]*spec.InfraNodePool, id string) (string, bool) {
+	for key, e := range buffer {
+		if e.GetTask().GetId() == id {
+			return key, true
+		}
+	}
+	return "", false
+}
+
+// completeInfraTask records what the task of the entry built or destroyed, from its result.
+// A nodepool destroyed as a whole is removing while the common infrastructure only it used still
+// exists, or else dropped.
+func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, current *spec.Clusters, result *spec.TaskResult) error {
+	e := buffer[key]
+	task := proto.Clone(e.Task.GetTask()).(*spec.Task)
+	built := builds(task.GetUpdate())
+	whole, deleted := deletedNodes(task.GetUpdate())
+	if update, ok := result.GetResult().(*spec.TaskResult_Update); ok && built {
+		if err := task.ConsumeUpdateResult(update); err != nil {
+			return err
+		}
+	}
+
+	switch {
+	case built:
+		state, err := task.MutableClusters()
+		if err != nil {
+			return err
+		}
+		var np *spec.NodePool
+		if nps := clusterNodePools(state, e.ClusterId); nps != nil {
+			np = nodepools.FindByName(e.Nodepool.Name, *nps)
+		}
+		for _, n := range np.GetNodes() {
+			if i := slices.IndexFunc(e.Building, func(b *spec.Node) bool { return b.Name == n.Name }); i >= 0 {
+				e.Building = slices.Delete(e.Building, i, i+1)
+				e.Built = append(e.Built, proto.Clone(n).(*spec.Node))
+			}
+		}
+	case whole:
+		if !commoninfra.NeedsCommonInfra(coveringNodePools(buffer, current, e.ClusterId, key), e.Nodepool) {
+			delete(buffer, key)
+			return nil
+		}
+		if err := move(e, destroyed); err != nil {
+			return err
+		}
+		e.Destroyable = nil
+	default:
+		e.Destroyable = slices.DeleteFunc(e.Destroyable, func(n *spec.Node) bool { return slices.Contains(deleted, n.Name) })
+	}
+
+	e.Task = nil
+	if done(e) {
+		delete(buffer, key)
+	}
+	return nil
+}
+
+// coveringNodePools returns the nodepools of the cluster that keep its common infrastructure,
+// including those whose common infrastructure is still being created, apart from the nodepool
+// of the entry with the passed in key.
+func coveringNodePools(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID, key string) []*spec.NodePool {
+	var nps []*spec.NodePool
+	if own := clusterNodePools(current, clusterID); own != nil {
+		nps = nodepools.Dynamic(*own)
+	}
+	for other, e := range buffer {
+		if other != key && e.ClusterId == clusterID && usesCommonInfra(e) {
+			nps = append(nps, e.Nodepool)
+		}
+	}
+	return nps
+}
+
+// hasCommonInfra returns whether the common infrastructure the dynamic nodepool of the cluster
+// needs exists: a nodepool of the current state, a registered nodepool or a nodepool whose
+// nodes exist shares it.
+func hasCommonInfra(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID string, np *spec.NodePool) bool {
+	if own := clusterNodePools(current, clusterID); own != nil && !commoninfra.NeedsCommonInfra(*own, np) {
+		return true
+	}
+	for _, e := range buffer {
+		if e.ClusterId == clusterID && provesCommonInfra(e) && commoninfra.SameCommonInfra(e.Nodepool, np) {
+			return true
+		}
+	}
+	return false
+}
+
+// heldForTeardown returns whether the buffer tears the new nodepool of the cluster down, or holds
+// it as it was before its common infrastructure or machines changed, which is torn down before the
+// nodepool is added again.
+func heldForTeardown(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.NodePool) bool {
+	e := buffer[spec.InfraCommandBufferKey(clusterID, np.Name)]
+	return tearingDown(e) || (e != nil && !holdsNodePool(e, np))
+}
+
+// failInfraTask marks the task of the entry as failed, so that it is scheduled again. The nodes a
+// failed build may or may not have built are destroyed, so that no other task renders them before
+// they are built again.
+func failInfraTask(buffer map[string]*spec.InfraNodePool, key, description string) {
+	e := buffer[key]
+	e.Task.Status = spec.Workflow_ERROR
+	e.Task.Description = description
+	if builds(e.Task.GetTask().GetUpdate()) {
+		e.Destroyable = append(e.Destroyable, e.Building...)
+		e.Building = nil
+	}
+}
+
+// infraTasksFailed returns whether any task of the buffer failed.
+func infraTasksFailed(buffer map[string]*spec.InfraNodePool) bool {
+	for _, e := range buffer {
+		if e.GetTask() != nil && e.Task.Status == spec.Workflow_ERROR {
+			return true
+		}
+	}
+	return false
+}
+
+// removingNodePool returns the entry of a destroyed nodepool of the clusters whose common
+// infrastructure is still to be removed, if any.
+func removingNodePool(buffer map[string]*spec.InfraNodePool, current *spec.Clusters) *spec.InfraNodePool {
+	for _, key := range slices.Sorted(maps.Keys(buffer)) {
+		if e := buffer[key]; e.Phase == phaseRemoving && clusterNodePools(current, e.ClusterId) != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// ScheduleRemoveCommonInfra schedules the removal of the common infrastructure only the
+// destroyed nodepool of the entry used, keeping what the other nodepools outside of the
+// current state use, including those whose common infrastructure is removed after it.
+func ScheduleRemoveCommonInfra(current *spec.Clusters, buffer map[string]*spec.InfraNodePool, removing *spec.InfraNodePool) *spec.TaskEvent {
+	others := maps.Clone(buffer)
+	delete(others, spec.InfraCommandBufferKey(removing.ClusterId, removing.Nodepool.Name))
+	state := withOutsideNodePools(current, others)
+	update := &spec.Update{State: &spec.Update_State{K8S: state.K8S, LoadBalancers: state.GetLoadBalancers().GetClusters()}}
+	setDeletedNodes(update, removing.ClusterId, removing.Nodepool.Name, nil, proto.Clone(removing.Nodepool).(*spec.NodePool))
+
+	return &spec.TaskEvent{
+		Id:          uuid.New().String(),
+		Timestamp:   timestamppb.New(time.Now().UTC()),
+		Event:       spec.Event_UPDATE,
+		Task:        &spec.Task{Do: &spec.Task_Update{Update: update}},
+		Description: fmt.Sprintf("Removing common infrastructure of destroyed nodepool %q", removing.Nodepool.Name),
+		Pipeline: []*spec.Stage{{
+			StageKind: &spec.Stage_Terraformer{
+				Terraformer: &spec.StageTerraformer{
+					Description: &spec.StageDescription{
+						About:      "Reconciling common infrastructure",
+						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+					},
+					SubPasses: []*spec.StageTerraformer_SubPass{{
+						Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
+						Description: &spec.StageDescription{
+							About:      "Removing common infrastructure no longer used",
+							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+						},
+					}},
+				},
+			},
+		}},
+	}
+}

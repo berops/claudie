@@ -2,6 +2,8 @@ package service
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/berops/claudie/internal/commoninfra"
@@ -28,6 +30,9 @@ type KubernetesReconciliate struct {
 	Diff    *KubernetesDiffResult
 	Current *spec.Clusters
 	Desired *spec.Clusters
+
+	// Buffer is the infra command buffer of the cluster.
+	Buffer map[string]*spec.InfraNodePool
 }
 
 // KubernetesModifications returns kubernetes cluster changes that can be done/executed before
@@ -50,9 +55,9 @@ func KubernetesModifications(r KubernetesReconciliate) *spec.TaskEvent {
 		opts := K8sNodeAdditionOptions{
 			UseProxy:     r.Diff.Proxy.CurrentUsed,
 			HasApiServer: r.Diff.ApiEndpoint.Current != "",
-			IsStatic:     false,
+			Built:        true,
 		}
-		return ScheduleAdditionsInNodePools(r.Current, r.Desired, &r.Diff.Dynamic, opts)
+		return ScheduleJoinsInNodePools(r.Current, r.Desired, &r.Diff.Dynamic, r.Buffer, opts)
 	}
 
 	if len(r.Diff.Static.Added) > 0 || len(r.Diff.Static.PartiallyAdded) > 0 {
@@ -65,6 +70,112 @@ func KubernetesModifications(r KubernetesReconciliate) *spec.TaskEvent {
 	}
 
 	return nil
+}
+
+// ScheduleJoinsInNodePools schedules joining the added nodes of one nodepool whose
+// infrastructure was built, control nodepools first, or adding a new nodepool without nodes
+// whose common infrastructure exists. Without any, it schedules building the common
+// infrastructure of a new nodepool that needs it, so that the buffer can build its nodes.
+// Returns nil while the buffer still builds every added node.
+func ScheduleJoinsInNodePools(
+	current, desired *spec.Clusters,
+	diff *NodePoolsDiffResult,
+	buffer map[string]*spec.InfraNodePool,
+	opts K8sNodeAdditionOptions,
+) *spec.TaskEvent {
+	desiredNodePools := desired.K8S.ClusterInfo.NodePools
+	names := slices.Sorted(maps.Keys(diff.Added))
+	names = append(names, slices.Sorted(maps.Keys(diff.PartiallyAdded))...)
+	slices.SortStableFunc(names, func(a, b string) int {
+		ca, cb := nodepools.FindByName(a, desiredNodePools).GetIsControl(), nodepools.FindByName(b, desiredNodePools).GetIsControl()
+		switch {
+		case ca == cb:
+			return 0
+		case ca:
+			return -1
+		default:
+			return 1
+		}
+	})
+
+	k8sID := current.K8S.ClusterInfo.Id()
+
+	for _, np := range names {
+		src := nodepools.FindByName(np, desiredNodePools)
+		added, isNew := diff.Added[np]
+		if !isNew {
+			added = diff.PartiallyAdded[np]
+		}
+
+		var built []string
+		for _, n := range src.GetNodes() {
+			if slices.Contains(added, n.Name) && n.Public != "" {
+				built = append(built, n.Name)
+			}
+		}
+		empty := isNew && len(src.GetNodes()) == 0 && hasCommonInfra(buffer, current, k8sID, src) && !heldForTeardown(buffer, k8sID, src)
+		if len(built) == 0 && !empty {
+			continue
+		}
+
+		joining := proto.Clone(desired).(*spec.Clusters)
+		sub := NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{np: built}}
+		if isNew {
+			nodepools.KeepNodes(nodepools.FindByName(np, joining.K8S.ClusterInfo.NodePools), built)
+			sub = NodePoolsDiffResult{Added: NodePoolsViewType{np: built}}
+		}
+		return ScheduleAdditionsInNodePools(current, joining, &sub, opts)
+	}
+
+	for _, np := range names {
+		src := nodepools.FindByName(np, desiredNodePools)
+		if _, isNew := diff.Added[np]; !isNew || src.GetDynamicNodePool() == nil {
+			continue
+		}
+		if hasCommonInfra(buffer, current, k8sID, src) || heldForTeardown(buffer, k8sID, src) {
+			continue
+		}
+		return ScheduleRegisterNodePool(current, src)
+	}
+	return nil
+}
+
+// ScheduleRegisterNodePool schedules building the common infrastructure the new nodepool needs,
+// before the buffer builds its nodes.
+func ScheduleRegisterNodePool(current *spec.Clusters, np *spec.NodePool) *spec.TaskEvent {
+	inFlight := proto.Clone(current).(*spec.Clusters)
+	registered := proto.Clone(np).(*spec.NodePool)
+	registered.Nodes = nil
+
+	return &spec.TaskEvent{
+		Id:        uuid.New().String(),
+		Timestamp: timestamppb.New(time.Now().UTC()),
+		Event:     spec.Event_UPDATE,
+		Task: &spec.Task{Do: &spec.Task_Update{Update: &spec.Update{
+			State: &spec.Update_State{K8S: inFlight.K8S, LoadBalancers: inFlight.LoadBalancers.Clusters},
+			Delta: &spec.Update_TfAddK8SNodes{TfAddK8SNodes: &spec.Update_TerraformerAddK8SNodes{
+				Kind: &spec.Update_TerraformerAddK8SNodes_New_{New: &spec.Update_TerraformerAddK8SNodes_New{Nodepool: registered}},
+			}},
+		}}},
+		Description: fmt.Sprintf("Building common infrastructure for nodepool %s", np.Name),
+		Pipeline: []*spec.Stage{{
+			StageKind: &spec.Stage_Terraformer{
+				Terraformer: &spec.StageTerraformer{
+					Description: &spec.StageDescription{
+						About:      "Reconciling infrastructure for kubernetes cluster",
+						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+					},
+					SubPasses: []*spec.StageTerraformer_SubPass{{
+						Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
+						Description: &spec.StageDescription{
+							About:      "Reconciling common infrastructure for the new nodepool",
+							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+						},
+					}},
+				},
+			},
+		}},
+	}
 }
 
 // KubernetesDeletions returns kubernetes cluster changes can be done/executed after handling
@@ -199,6 +310,7 @@ func KubernetesLowPriority(r KubernetesReconciliate) *spec.TaskEvent {
 
 			return ScheduleRollingUpdate(
 				r.Current,
+				r.Buffer,
 				np,
 				tpl,
 				opts,
@@ -610,9 +722,14 @@ type K8sNodeAdditionOptions struct {
 	UseProxy     bool
 	HasApiServer bool
 	IsStatic     bool
+
+	// Built is whether the dynamic nodes were already built and are only joined.
+	Built bool
 }
 
 // Schedules a task that will add new nodes/nodepools into the current state of the cluster.
+// Nodes added into existing nodepools need no infrastructure built: they are static or built
+// by the buffer.
 //
 // The returned [spec.TaskEvent] does not point to or share any memory with the two passed in states.
 func ScheduleAdditionsInNodePools(
@@ -629,7 +746,7 @@ func ScheduleAdditionsInNodePools(
 		kuberStage       *spec.Stage
 	)
 
-	if !opts.IsStatic {
+	if !opts.IsStatic && !opts.Built {
 		terraformerStage = &spec.Stage{
 			StageKind: &spec.Stage_Terraformer{
 				Terraformer: &spec.StageTerraformer{
@@ -846,9 +963,9 @@ func ScheduleAdditionsInNodePools(
 			},
 		}
 
-		if opts.IsStatic {
-			// For static nodes, merge the nodes already into the inFlight state,
-			// as they do not need to be build, contrary to dynamic nodes.
+		if opts.IsStatic || opts.Built {
+			// Static and built nodes are merged into the inFlight state right away,
+			// as they need no infrastructure to be built.
 			inFlight.K8S.ClusterInfo.NodePools = append(inFlight.K8S.ClusterInfo.NodePools, toAdd)
 			update.Update.Delta = &spec.Update_AddedK8SNodes_{
 				AddedK8SNodes: &spec.Update_AddedK8SNodes{
@@ -907,6 +1024,10 @@ func ScheduleAdditionsInNodePools(
 			if updateLoadBalancersStage != nil {
 				pipeline = append(pipeline, updateLoadBalancersStage)
 			}
+		} else {
+			// A nodepool without nodes only configures the cluster for it, e.g. the
+			// cluster-autoscaler support for longhorn, before scaling up from zero.
+			pipeline = append(pipeline, kuberStage)
 		}
 
 		return &spec.TaskEvent{
@@ -984,39 +1105,19 @@ func ScheduleAdditionsInNodePools(
 			},
 		}
 
-		if opts.IsStatic {
-			// For static nodes, merge the nodes already into the inFlight state,
-			// as they do not need to be build, contrary to dynamic nodes.
-			dst := nodepools.FindByName(np, inFlight.K8S.ClusterInfo.NodePools)
-			src := nodepools.FindByName(np, desired.K8S.ClusterInfo.NodePools)
-			nodepools.CopyNodes(dst, src, nodes)
-			update.Update.Delta = &spec.Update_AddedK8SNodes_{
-				AddedK8SNodes: &spec.Update_AddedK8SNodes{
-					Nodepool:    np,
-					Nodes:       nodes,
-					NewNodePool: false,
-				},
-			}
-		} else {
-			src := nodepools.FindByName(np, desired.K8S.ClusterInfo.NodePools)
-			toAdd := nodepools.CloneTargetNodes(src, nodes)
-			update.Update.Delta = &spec.Update_TfAddK8SNodes{
-				TfAddK8SNodes: &spec.Update_TerraformerAddK8SNodes{
-					Kind: &spec.Update_TerraformerAddK8SNodes_Existing_{
-						Existing: &spec.Update_TerraformerAddK8SNodes_Existing{
-							Nodepool: np,
-							Nodes:    toAdd,
-						},
-					},
-				},
-			}
+		// The nodes are merged into the inFlight state right away, as they need no infrastructure built.
+		dst := nodepools.FindByName(np, inFlight.K8S.ClusterInfo.NodePools)
+		src := nodepools.FindByName(np, desired.K8S.ClusterInfo.NodePools)
+		nodepools.CopyNodes(dst, src, nodes)
+		update.Update.Delta = &spec.Update_AddedK8SNodes_{
+			AddedK8SNodes: &spec.Update_AddedK8SNodes{
+				Nodepool:    np,
+				Nodes:       nodes,
+				NewNodePool: false,
+			},
 		}
 
 		var pipeline []*spec.Stage
-
-		if terraformerStage != nil {
-			pipeline = append(pipeline, terraformerStage)
-		}
 
 		// If the ApiServer is on the kubernetes cluster on addition of the
 		// control plane nodes the Kubeadm config map needs to be updated which
@@ -1096,7 +1197,6 @@ func ScheduleDeletionsInNodePools(
 		removeFromTrackedStage *spec.Stage
 		removeFromClusterStage *spec.Stage
 		cleanUpStage           *spec.Stage
-		infraRemovalStage      *spec.Stage
 	)
 
 	// Removes the nodes from the scheduled 'InFlight' state.
@@ -1216,28 +1316,8 @@ func ScheduleDeletionsInNodePools(
 		}...)
 	}
 
-	// Only send the data through the terraformer stage if deletion is for dynamic nodes.
-	if !opts.IsStatic {
-		infraRemovalStage = &spec.Stage{
-			StageKind: &spec.Stage_Terraformer{
-				Terraformer: &spec.StageTerraformer{
-					Description: &spec.StageDescription{
-						About:      "Reconciling infrastructure for kubernetes cluster",
-						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-					},
-					SubPasses: []*spec.StageTerraformer_SubPass{
-						{
-							Kind: spec.StageTerraformer_UPDATE_NODEPOOLS,
-							Description: &spec.StageDescription{
-								About:      "Destroying VMs for deleted nodes",
-								ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-							},
-						},
-					},
-				},
-			},
-		}
-	}
+	// The infrastructure of dynamic nodes is destroyed by the infra command buffer, once
+	// the deletion drained them and committed.
 
 	for np, nodes := range diff.PartiallyDeleted {
 		currentStateNodePool := nodepools.FindByName(np, current.K8S.ClusterInfo.NodePools)
@@ -1331,9 +1411,6 @@ func ScheduleDeletionsInNodePools(
 				cleanUpStage = &spec.Stage{StageKind: &ans}
 				pipeline = append(pipeline, cleanUpStage)
 			}
-			if infraRemovalStage != nil {
-				pipeline = append(pipeline, infraRemovalStage)
-			}
 		}
 
 		return &spec.TaskEvent{
@@ -1370,25 +1447,6 @@ func ScheduleDeletionsInNodePools(
 		// ever fills [NodePoolsDiffResult.PartiallyDeleted], thus the lookup
 		// cannot return nil.
 		currentStateNodePool := nodepools.FindByName(np, current.K8S.ClusterInfo.NodePools)
-
-		if infraRemovalStage != nil && commoninfra.NeedsCommonInfra(current.K8S.ClusterInfo.NodePools, currentStateNodePool) {
-			infraRemovalStage.GetTerraformer().SubPasses = []*spec.StageTerraformer_SubPass{
-				{
-					Kind: spec.StageTerraformer_UPDATE_NODEPOOLS,
-					Description: &spec.StageDescription{
-						About:      "Destroying VMs of the deleted nodepool",
-						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-					},
-				},
-				{
-					Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
-					Description: &spec.StageDescription{
-						About:      "Removing common infrastructure no longer used",
-						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-					},
-				},
-			}
-		}
 
 		// If the ApiServer is on the kubernetes cluster on deletion of the
 		// control plane nodes the Kubeadm config map needs to be updated which
@@ -1482,9 +1540,6 @@ func ScheduleDeletionsInNodePools(
 		if len(ans.Ansibler.SubPasses) > 0 {
 			cleanUpStage = &spec.Stage{StageKind: &ans}
 			pipeline = append(pipeline, cleanUpStage)
-		}
-		if infraRemovalStage != nil {
-			pipeline = append(pipeline, infraRemovalStage)
 		}
 
 		return &spec.TaskEvent{
@@ -1694,12 +1749,14 @@ func ScheduleMoveNodePoolFromAutoscaled(
 // memory with the two passed in states.
 func ScheduleRollingUpdate(
 	current *spec.Clusters,
+	buffer map[string]*spec.InfraNodePool,
 	np string,
 	templates *spec.TemplateRepository,
 	opts K8sNodeAdditionOptions,
 ) *spec.TaskEvent {
+	// The new nodepool must not reuse what nodepools outside of the current state hold.
 	newNodePool, err := CreateNodePoolForRollingUpdate(
-		current,
+		withOutsideNodePools(current, buffer),
 		nil,
 		np,
 		templates,

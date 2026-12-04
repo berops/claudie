@@ -54,6 +54,7 @@ func build(
 			Cluster:           k8s,
 			ExportPort6443:    clusters.FindLoadBalancerApiServerEndpoint(lbs) == nil,
 			SpawnProcessLimit: processLimit,
+			Retained:          retainedNodePools(tracker.Task, k8s.ClusterInfo.Id()),
 		}
 	)
 
@@ -83,6 +84,7 @@ func build(
 			ProjectName:       projectName,
 			Cluster:           lb,
 			SpawnProcessLimit: processLimit,
+			Retained:          retainedNodePools(tracker.Task, lb.ClusterInfo.Id()),
 		})
 	}
 

@@ -44,6 +44,7 @@ func addLoadBalancerRoles(
 		ProjectName:       projectName,
 		Cluster:           current,
 		SpawnProcessLimit: processLimit,
+		Retained:          retainedNodePools(tracker.Task, current.ClusterInfo.Id()),
 	}
 
 	logger = logger.With().Str("cluster", lb.Cluster.ClusterInfo.Id()).Logger()

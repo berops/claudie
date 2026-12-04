@@ -65,6 +65,7 @@ func reconcileCommonInfrastructure(
 			Cluster:           state.K8S,
 			ExportPort6443:    clusters.FindLoadBalancerApiServerEndpoint(state.LoadBalancers) == nil,
 			SpawnProcessLimit: processLimit,
+			Retained:          retainedNodePools(tracker.Task, state.K8S.ClusterInfo.Id()),
 		}
 
 		logger = logger.With().Str("cluster", cluster.Id()).Logger()
@@ -97,6 +98,7 @@ func reconcileCommonInfrastructure(
 			Cluster:           state.K8S,
 			ExportPort6443:    clusters.FindLoadBalancerApiServerEndpoint(state.LoadBalancers) == nil,
 			SpawnProcessLimit: processLimit,
+			Retained:          retainedNodePools(tracker.Task, state.K8S.ClusterInfo.Id()),
 		}
 
 		logger = logger.With().Str("cluster", cluster.Id()).Logger()
@@ -121,6 +123,7 @@ func reconcileCommonInfrastructure(
 			ProjectName:       projectName,
 			Cluster:           state.LoadBalancers[idx],
 			SpawnProcessLimit: processLimit,
+			Retained:          retainedNodePools(tracker.Task, state.LoadBalancers[idx].ClusterInfo.Id()),
 		}
 
 		logger = logger.With().Str("cluster", lb.Id()).Logger()
@@ -140,35 +143,6 @@ func reconcileCommonInfrastructure(
 
 			lb.Cluster.ClusterInfo.NodePools = nps
 		}
-	case *spec.Update_TfDeleteLoadBalancerNodes:
-		if !delta.TfDeleteLoadBalancerNodes.WithNodePool {
-			logger.Warn().Msg("Received deletion of nodes from a loadbalancer nodepool, which does not change the common infrastructure, ignoring")
-			return
-		}
-
-		// The preceding UPDATE_NODEPOOLS pass removed the nodepool from the state.
-		deleted := tracker.Shared.DeletedLoadBalancerNodePool
-		if deleted.GetDynamicNodePool() == nil {
-			logger.Warn().Msg("Received deletion that does not remove a dynamic loadbalancer nodepool, which does not change the common infrastructure, ignoring")
-			return
-		}
-
-		idx := clusters.IndexLoadbalancerById(delta.TfDeleteLoadBalancerNodes.Handle, state.LoadBalancers)
-		if idx < 0 {
-			logger.
-				Warn().
-				Msgf("Can't delete nodepool for loadbalancer %q that is missing from the received state", delta.TfDeleteLoadBalancerNodes.Handle)
-			return
-		}
-
-		lb := loadbalancer.LBcluster{
-			ProjectName:       projectName,
-			Cluster:           state.LoadBalancers[idx],
-			SpawnProcessLimit: processLimit,
-		}
-
-		logger = logger.With().Str("cluster", lb.Id()).Logger()
-		err = lb.ReconcileCommonNoReplace(ctx, logger, nil, []*spec.NodePool{deleted})
 	case *spec.Update_DeletedLoadBalancerNodes_:
 		// Retry of a whole loadbalancer nodepool deletion, after a previous attempt
 		// already committed the loadbalancer without the deleted nodepool.
@@ -191,6 +165,7 @@ func reconcileCommonInfrastructure(
 			ProjectName:       projectName,
 			Cluster:           state.LoadBalancers[idx],
 			SpawnProcessLimit: processLimit,
+			Retained:          retainedNodePools(tracker.Task, state.LoadBalancers[idx].ClusterInfo.Id()),
 		}
 
 		logger = logger.With().Str("cluster", lb.Id()).Logger()

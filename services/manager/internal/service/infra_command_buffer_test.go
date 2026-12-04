@@ -1,0 +1,409 @@
+package service
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/berops/claudie/internal/nodepools"
+	"github.com/berops/claudie/proto/pb/spec"
+)
+
+func bufferNodePool(name string, nodes ...string) *spec.NodePool {
+	np := dynamicNodePool(awsProvider("access", "secret"))
+	np.Name = name
+	for _, n := range nodes {
+		np.Nodes = append(np.Nodes, &spec.Node{Name: n})
+	}
+	return np
+}
+
+func bufferState(nps ...*spec.NodePool) *spec.Clusters {
+	return &spec.Clusters{
+		K8S:           &spec.K8Scluster{ClusterInfo: &spec.ClusterInfo{Name: "sim", Hash: "abcdefg", NodePools: nps}},
+		LoadBalancers: &spec.LoadBalancers{},
+	}
+}
+
+func stateUpdateTask(state *spec.Clusters, delta func(*spec.Update)) *spec.Task {
+	update := &spec.Update{State: &spec.Update_State{K8S: state.K8S}}
+	delta(update)
+	return &spec.Task{Do: &spec.Task_Update{Update: update}}
+}
+
+// kDeleteWorkNodes schedules removing the nodes of the nodepool named work.
+func kDeleteWorkNodes(state *spec.Clusters, nodes ...string) *spec.Task {
+	return stateUpdateTask(state, func(u *spec.Update) {
+		u.Delta = &spec.Update_KDeleteNodes{KDeleteNodes: &spec.Update_KuberDeleteK8SNodes{Nodepool: "work", Nodes: nodes}}
+	})
+}
+
+func kDeleteWholeNodePool(state *spec.Clusters, nodepool string) *spec.Task {
+	return stateUpdateTask(state, func(u *spec.Update) {
+		u.Delta = &spec.Update_KDeleteNodes{KDeleteNodes: &spec.Update_KuberDeleteK8SNodes{Nodepool: nodepool, WithNodePool: true}}
+	})
+}
+
+// deletedWorkNodes destroys the removed nodes of the nodepool named work.
+func deletedWorkNodes(state *spec.Clusters, nodes ...string) *spec.Task {
+	return stateUpdateTask(state, func(u *spec.Update) {
+		partial := &spec.Update_DeletedK8SNodes_Partial{Nodepool: "work"}
+		for _, n := range nodes {
+			partial.Nodes = append(partial.Nodes, &spec.Node{Name: n})
+		}
+		u.Delta = &spec.Update_DeletedK8SNodes_{DeletedK8SNodes: &spec.Update_DeletedK8SNodes{
+			Kind: &spec.Update_DeletedK8SNodes_Partial_{Partial: partial},
+		}}
+	})
+}
+
+func addNodePool(state *spec.Clusters, np *spec.NodePool) *spec.Task {
+	return stateUpdateTask(state, func(u *spec.Update) {
+		u.Delta = &spec.Update_TfAddK8SNodes{TfAddK8SNodes: &spec.Update_TerraformerAddK8SNodes{
+			Kind: &spec.Update_TerraformerAddK8SNodes_New_{New: &spec.Update_TerraformerAddK8SNodes_New{Nodepool: np}},
+		}}
+	})
+}
+
+// drainedWorkNodes returns a buffer holding the passed in drained nodes of the nodepool named work.
+func drainedWorkNodes(current *spec.Clusters, nodes ...string) map[string]*spec.InfraNodePool {
+	draining := bufferState(bufferNodePool("work", nodes...))
+	buffer := make(map[string]*spec.InfraNodePool)
+	recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWorkNodes(draining, nodes...)})
+	releaseCommitted(buffer, deletedWorkNodes(current, nodes...), current, true)
+	return buffer
+}
+
+func addWorkNodes(u *spec.Update) {
+	u.Delta = &spec.Update_TfAddK8SNodes{TfAddK8SNodes: &spec.Update_TerraformerAddK8SNodes{
+		Kind: &spec.Update_TerraformerAddK8SNodes_Existing_{Existing: &spec.Update_TerraformerAddK8SNodes_Existing{Nodepool: "work"}},
+	}}
+}
+
+func terraformerStage(kind spec.StageTerraformer_SubPassKind) *spec.Stage {
+	return &spec.Stage{StageKind: &spec.Stage_Terraformer{Terraformer: &spec.StageTerraformer{
+		SubPasses: []*spec.StageTerraformer_SubPass{{Kind: kind}},
+	}}}
+}
+
+func destroyableNodes(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) []string {
+	return nodepools.NodeNames(buffer[spec.InfraCommandBufferKey(clusterID, nodepool)].GetDestroyable())
+}
+
+func leavingNodes(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) []string {
+	return nodepools.NodeNames(buffer[spec.InfraCommandBufferKey(clusterID, nodepool)].GetLeaving())
+}
+
+func isOutside(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) bool {
+	return outside(buffer[spec.InfraCommandBufferKey(clusterID, nodepool)])
+}
+
+func retainedNodeNames(retained map[string]*spec.Update_RetainedNodes, clusterID, nodepool string) []string {
+	return nodepools.NodeNames(nodepools.FindByName(nodepool, retained[clusterID].GetNodepools()).GetNodes())
+}
+
+func nodePoolNames(c *spec.Clusters) []string {
+	var out []string
+	for _, np := range c.K8S.ClusterInfo.NodePools {
+		out = append(out, np.Name)
+	}
+	return out
+}
+
+func TestRecordInFlightRecordsTheWholeChain(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1", "work-2"))
+	id := current.K8S.ClusterInfo.Id()
+	inFlight := &spec.TaskEvent{
+		Task:          kDeleteWorkNodes(current, "work-2"),
+		LowerPriority: &spec.TaskEvent{Task: addNodePool(current, bufferNodePool("far", "far-1"))},
+	}
+
+	buffer := make(map[string]*spec.InfraNodePool)
+	recordInFlight(buffer, inFlight)
+	if got, want := leavingNodes(buffer, id, "work"), []string{"work-2"}; !slices.Equal(got, want) {
+		t.Fatalf("leaving nodes of nodepool work = %v, want %v", got, want)
+	}
+	if !isOutside(buffer, id, "far") {
+		t.Fatalf("added nodepool far outside of the current state = false, want true")
+	}
+}
+
+func TestReleaseCommittedHandsDrainedNodesToTheBuffer(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1", "work-2"))
+	id := current.K8S.ClusterInfo.Id()
+	buffer := make(map[string]*spec.InfraNodePool)
+	recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWorkNodes(current, "work-2")})
+
+	releaseCommitted(buffer, addNodePool(current, bufferNodePool("far")), current, true)
+	if got, want := leavingNodes(buffer, id, "work"), []string{"work-2"}; !slices.Equal(got, want) {
+		t.Fatalf("leaving nodes after an unrelated commit = %v, want %v", got, want)
+	}
+
+	drained := bufferState(bufferNodePool("work", "work-1"))
+	releaseCommitted(buffer, deletedWorkNodes(drained, "work-2"), drained, true)
+	if got := leavingNodes(buffer, id, "work"); len(got) != 0 {
+		t.Fatalf("leaving nodes after the drain committed = %v, want none", got)
+	}
+	if got, want := destroyableNodes(buffer, id, "work"), []string{"work-2"}; !slices.Equal(got, want) {
+		t.Fatalf("destroyable nodes after the drain committed = %v, want %v", got, want)
+	}
+}
+
+func TestCompleteInfraTaskDropsTheDestroyedNodes(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1"))
+	buffer := drainedWorkNodes(current, "work-2")
+	key := spec.InfraCommandBufferKey(current.K8S.ClusterInfo.Id(), "work")
+
+	if !scheduleInfraTasks(buffer, current, current, nil, nil) {
+		t.Fatalf("infra task scheduled for drained nodes = false, want true")
+	}
+	if got := buffer[key].GetTask().GetTask().GetUpdate().GetDeletedK8SNodes().GetPartial().GetNodes(); len(got) != 1 {
+		t.Fatalf("nodes the infra task destroys = %d, want 1", len(got))
+	}
+
+	buffer[key].Task.Status = spec.Workflow_IN_PROGRESS
+	_ = completeInfraTask(buffer, key, current, new(spec.TaskResult))
+	if got := len(buffer); got != 0 {
+		t.Fatalf("buffer entries after the infra task finished = %d, want 0", got)
+	}
+}
+
+func TestCompleteInfraTaskKeepsTheNodePoolWhileOnlyItUsesItsCommonInfra(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		current      *spec.Clusters
+		wantRemoving bool
+	}{
+		{"last nodepool of its region", bufferState(), true},
+		{"region still used", bufferState(bufferNodePool("work", "work-1")), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			draining := bufferState(append(slices.Clone(tt.current.K8S.ClusterInfo.NodePools), bufferNodePool("far", "far-1"))...)
+			buffer := make(map[string]*spec.InfraNodePool)
+			recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWholeNodePool(draining, "far")})
+			releaseCommitted(buffer, kDeleteWholeNodePool(draining, "far"), tt.current, true)
+			key := spec.InfraCommandBufferKey(tt.current.K8S.ClusterInfo.Id(), "far")
+
+			scheduleInfraTasks(buffer, tt.current, tt.current, nil, nil)
+			if got := buffer[key].GetTask().GetTask().GetUpdate().GetDeletedK8SNodes().GetWhole(); got == nil {
+				t.Fatalf("infra task destroying the whole nodepool far = nil, want a whole deletion")
+			}
+			_ = completeInfraTask(buffer, key, tt.current, new(spec.TaskResult))
+			if got := buffer[key].GetPhase() == phaseRemoving; got != tt.wantRemoving {
+				t.Fatalf("nodepool far removing after its destroy = %v, want %v", got, tt.wantRemoving)
+			}
+		})
+	}
+}
+
+func TestScheduleInfraTasksSkipsNodePoolsTheInFlightTaskChanges(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1"))
+	buffer := drainedWorkNodes(current, "work-2")
+	growing := &spec.TaskEvent{
+		Task:     stateUpdateTask(current, addWorkNodes),
+		Pipeline: []*spec.Stage{terraformerStage(spec.StageTerraformer_UPDATE_NODEPOOLS)},
+	}
+
+	if scheduleInfraTasks(buffer, current, current, growing, nil) {
+		t.Fatalf("infra task scheduled for a nodepool the InFlight task adds nodes to = true, want false")
+	}
+}
+
+func TestScheduleInfraTasksPausesBehindLowerPriority(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1"))
+	buffer := drainedWorkNodes(current, "work-2")
+	inFront := &spec.TaskEvent{Task: kDeleteWorkNodes(current, "work-1"), LowerPriority: &spec.TaskEvent{}}
+
+	if scheduleInfraTasks(buffer, current, current, inFront, nil) {
+		t.Fatalf("infra task scheduled while a task runs in front of another = true, want false")
+	}
+}
+
+func TestFailedInfraTaskIsScheduledAgain(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1"))
+	buffer := drainedWorkNodes(current, "work-2")
+	key := spec.InfraCommandBufferKey(current.K8S.ClusterInfo.Id(), "work")
+	scheduleInfraTasks(buffer, current, current, nil, nil)
+	failed := buffer[key].Task.Id
+
+	failInfraTask(buffer, key, "simulated")
+	if !infraTasksFailed(buffer) {
+		t.Fatalf("failed infra task: infraTasksFailed = false, want true")
+	}
+	destroy := &spec.TaskEvent{Pipeline: []*spec.Stage{terraformerStage(spec.StageTerraformer_DESTROY_INFRASTRUCTURE)}}
+	if waitsForBuffer(buffer, destroy) {
+		t.Fatalf("destroy waiting for the failed infra task = true, want false")
+	}
+	if !scheduleInfraTasks(buffer, current, current, nil, nil) || buffer[key].Task.Id == failed {
+		t.Fatalf("failed infra task scheduled again under a new id = false, want true")
+	}
+}
+
+func TestPopulateDynamicNodesSkipsNamesTheBufferHolds(t *testing.T) {
+	current := bufferState(bufferNodePool("work"))
+	id := current.K8S.ClusterInfo.Id()
+	held := id + "-work-01"
+	buffer := drainedWorkNodes(current, held)
+	desired := bufferState(bufferNodePool("work"))
+	desired.K8S.ClusterInfo.NodePools[0].GetDynamicNodePool().Count = 1
+
+	PopulateDynamicNodesForClusters(desired, buffer)
+	if got := desired.K8S.ClusterInfo.NodePools[0].Nodes[0].Name; got == held {
+		t.Fatalf("name of the new node = %q, want a name other than the one the buffer holds", got)
+	}
+}
+
+func TestReleaseCommittedClearsOutsideOnceInTheCurrentState(t *testing.T) {
+	far := bufferNodePool("far", "far-1")
+	before := bufferState(bufferNodePool("work", "work-1"))
+	after := bufferState(bufferNodePool("work", "work-1"), far)
+	add := addNodePool(before, far)
+	buffer := make(map[string]*spec.InfraNodePool)
+	recordInFlight(buffer, &spec.TaskEvent{Task: add})
+
+	releaseCommitted(buffer, add, after, false)
+	if !isOutside(buffer, before.K8S.ClusterInfo.Id(), "far") {
+		t.Fatalf("nodepool far outside after a commit into a lower priority task = false, want true")
+	}
+
+	releaseCommitted(buffer, add, after, true)
+	if got := len(buffer); got != 0 {
+		t.Fatalf("buffer entries after the addition replaced the current state = %d, want 0", got)
+	}
+}
+
+func TestReleaseCommittedDropsEntriesOfRemovedClusters(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1", "work-2"))
+	buffer := make(map[string]*spec.InfraNodePool)
+	recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWorkNodes(current, "work-2")})
+
+	releaseCommitted(buffer, addNodePool(current, bufferNodePool("far")), &spec.Clusters{}, true)
+	if got := len(buffer); got != 0 {
+		t.Fatalf("buffer entries after the cluster was removed = %d, want 0", got)
+	}
+}
+
+func TestRetainedNodesExcludesNodesTheTaskRemoves(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1", "work-2", "work-3"))
+	id := current.K8S.ClusterInfo.Id()
+	buffer := make(map[string]*spec.InfraNodePool)
+	recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWorkNodes(current, "work-2", "work-3")})
+
+	retained := retainedNodes(buffer, deletedWorkNodes(current, "work-3"))
+	if got, want := retainedNodeNames(retained, id, "work"), []string{"work-2"}; !slices.Equal(got, want) {
+		t.Fatalf("retained nodes of nodepool work = %v, want %v", got, want)
+	}
+}
+
+func TestRetainedNodesIncludesNodePoolsBuiltWithoutNodes(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1", "work-2"))
+	id := current.K8S.ClusterInfo.Id()
+	buffer := make(map[string]*spec.InfraNodePool)
+	recordInFlight(buffer, &spec.TaskEvent{Task: addNodePool(current, bufferNodePool("far"))})
+
+	retained := retainedNodes(buffer, deletedWorkNodes(current, "work-2"))
+	if got := nodepools.FindByName("far", retained[id].GetNodepools()); got == nil {
+		t.Fatalf("retained nodepool far, built by another task without nodes = none, want it rendered")
+	}
+}
+
+func TestWithOutsideNodePoolsMergesOnlyMissingNodePools(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1"))
+	buffer := make(map[string]*spec.InfraNodePool)
+	recordInFlight(buffer, &spec.TaskEvent{Task: addNodePool(current, bufferNodePool("far", "far-1"))})
+	recordInFlight(buffer, &spec.TaskEvent{Task: addNodePool(current, bufferNodePool("work", "work-1"))})
+
+	merged := withOutsideNodePools(current, buffer)
+	if got, want := nodePoolNames(merged), []string{"work", "far"}; !slices.Equal(got, want) {
+		t.Fatalf("nodepools with the outside ones merged = %v, want %v", got, want)
+	}
+	if got := len(nodepools.FindByName("far", merged.K8S.ClusterInfo.NodePools).GetNodes()); got != 0 {
+		t.Fatalf("nodes of the merged outside nodepool far = %d, want 0", got)
+	}
+	if got, want := nodePoolNames(current), []string{"work"}; !slices.Equal(got, want) {
+		t.Fatalf("nodepools of the passed in state = %v, want %v unchanged", got, want)
+	}
+}
+
+func TestRotateCredentialsUpdatesNodePoolsOutsideTheDesiredState(t *testing.T) {
+	outside := bufferNodePool("far")
+	desired := bufferState(dynamicNodePool(awsProvider("access", "rotated")))
+
+	if !rotateCredentials(desired, outside) {
+		t.Fatalf("credentials of nodepool far updated = false, want true")
+	}
+	if got, want := outside.GetDynamicNodePool().GetProvider().GetAws().GetSecretKey(), "rotated"; got != want {
+		t.Fatalf("secret key of nodepool far = %q, want %q", got, want)
+	}
+}
+
+func TestScheduleInfraTasksDestroysAbandonedNodePoolsNoTaskHolds(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1"))
+	id := current.K8S.ClusterInfo.Id()
+	add := &spec.TaskEvent{Task: addNodePool(current, bufferNodePool("far", "far-1"))}
+	tests := []struct {
+		name     string
+		desired  *spec.Clusters
+		inFlight *spec.TaskEvent
+		want     bool
+	}{
+		{"addition in flight", current, add, false},
+		{"still desired", bufferState(bufferNodePool("work", "work-1"), bufferNodePool("far", "far-1")), nil, false},
+		{"no longer desired", current, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			buffer := make(map[string]*spec.InfraNodePool)
+			recordInFlight(buffer, add)
+			settleBuffer(buffer, current, tt.desired, tt.inFlight)
+			scheduleInfraTasks(buffer, current, tt.desired, tt.inFlight, nil)
+			if got := destroysWhole(buffer, id, "far"); got != tt.want {
+				t.Fatalf("nodepool far destroyed as a whole = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// destroysWhole returns whether the task of the buffer destroys the nodepool of the cluster as a whole.
+func destroysWhole(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) bool {
+	whole, _ := deletedNodes(buffer[spec.InfraCommandBufferKey(clusterID, nodepool)].GetTask().GetTask().GetUpdate())
+	return whole
+}
+
+func TestWithoutCarriedNodePoolsDropsOnlyEmptyNodePoolsTheTaskCarries(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1"), bufferNodePool("autoscaled"))
+	committing := bufferState(bufferNodePool("work", "work-1"), bufferNodePool("autoscaled"), bufferNodePool("carried"), bufferNodePool("added"), bufferNodePool("built", "built-1"))
+
+	withoutCarriedNodePools(committing, current, addNodePool(current, bufferNodePool("added")).GetUpdate())
+
+	if got, want := nodePoolNames(committing), []string{"work", "autoscaled", "added", "built"}; !slices.Equal(got, want) {
+		t.Fatalf("nodepools committed = %v, want %v", got, want)
+	}
+}
+
+func TestAddedNodePoolOfAJoinOfANewNodePool(t *testing.T) {
+	current := bufferState(bufferNodePool("work", "work-1"))
+	join := &spec.Update{
+		State: &spec.Update_State{K8S: current.K8S},
+		Delta: &spec.Update_AddedK8SNodes_{AddedK8SNodes: &spec.Update_AddedK8SNodes{NewNodePool: true, Nodepool: "empty"}},
+	}
+	if id, name := addedNodePool(join); id != current.K8S.ClusterInfo.Id() || name != "empty" {
+		t.Fatalf("nodepool the join adds = %q of %q, want empty of %q", name, id, current.K8S.ClusterInfo.Id())
+	}
+}
+
+func TestPopulateDynamicNodesWaitsForNamesTheBufferHolds(t *testing.T) {
+	current := bufferState(bufferNodePool("work"))
+	id := current.K8S.ClusterInfo.Id()
+	var held []string
+	for i := 1; i <= 200; i++ {
+		held = append(held, fmt.Sprintf("%s-work-%02x", id, i))
+	}
+	desired := bufferState(bufferNodePool("work"))
+	desired.K8S.ClusterInfo.NodePools[0].GetDynamicNodePool().Count = 100
+
+	PopulateDynamicNodesForClusters(desired, drainedWorkNodes(current, held...))
+	if got, want := len(desired.K8S.ClusterInfo.NodePools[0].Nodes), 55; got != want {
+		t.Fatalf("new nodes of nodepool work while the buffer holds 200 names = %v, want %v", got, want)
+	}
+}
