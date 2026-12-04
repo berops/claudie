@@ -1,4 +1,4 @@
-FROM docker.io/library/golang:1.27.2 AS go_builder
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.2 AS go_builder
 
 ARG TARGETARCH
 
@@ -18,7 +18,7 @@ COPY . .
 WORKDIR /go/services/ansibler/cmd/worker
 
 #Compile the golang code, CGO_ENABLE=0 removes cross compile dependencies
-RUN CGO_ENABLED=0 go build
+RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build
 
 FROM alpine:3.24
 
