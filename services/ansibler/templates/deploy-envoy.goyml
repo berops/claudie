@@ -1,10 +1,13 @@
 ---
 - hosts: {{ .LoadBalancer }}
   gather_facts: true
-  gather_subset: 
+  gather_subset:
     - distribution
     - distribution_release
   become: yes
+  module_defaults:
+    ansible.builtin.apt:
+      update_cache_retries: 1
   tasks:
     - name: update node limits
       include_tasks: ../../../ansible-playbooks/roles/node-prereq/tasks/configure-node-limits.yml
@@ -42,36 +45,6 @@
           fail_msg: "os_id contains non-ASCII characters"
           success_msg: "os_id contains only ASCII characters"
 
-    - name: Install aptitude
-      apt:
-        name: aptitude
-        state: latest
-        update_cache: true
-      retries: 2
-      delay: 10
-      register: task_aptitude
-      until: task_aptitude is not failed
-      # aptitude packages are 3-5Mb in size
-      # have a timeout of 12 mins with 2 retries.
-      async: 720
-      poll: 5
-
-    - name: Install required system packages
-      apt:
-        pkg:
-          - ca-certificates
-          - curl
-        state: latest
-        update_cache: true
-      retries: 2
-      delay: 10
-      register: task_req_packages
-      until: task_req_packages is not failed
-      # these packages are around a MB in size
-      # have a timeout of 8 mins with 2 retries.
-      async: 500
-      poll: 5
-
     - name: Ensure required directories exist
       file:
         path: /etc/apt/keyrings
@@ -90,9 +63,12 @@
         state: present
         filename: docker
 
-    - name: Update apt and install docker
+    - name: Update apt and install packages
       apt:
         name:
+            - aptitude
+            - ca-certificates
+            - curl
             - docker-ce
             - docker-ce-cli
             - containerd.io
@@ -100,13 +76,14 @@
             - docker-compose-plugin
         state: latest
         update_cache: true
-      retries: 2
+        lock_timeout: 300
+      retries: 1
       delay: 10
-      register: task_install_docker
-      until: task_install_docker is not failed
+      register: task_install_packages
+      until: task_install_packages is not failed
       # these packages are ~100MB in size
-      # have a timeout of 25 mins with 2 retries.
-      async: 1500
+      # have a timeout of 10 mins with 1 retry.
+      async: 600
       poll: 5
 
 
