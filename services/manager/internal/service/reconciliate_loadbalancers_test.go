@@ -29,7 +29,11 @@ func stageIndex(te *spec.TaskEvent, is func(*spec.Stage) bool) int {
 	return slices.IndexFunc(te.GetPipeline(), is)
 }
 
-func isAnsibler(s *spec.Stage) bool { return s.GetAnsibler() != nil }
+func isEnvoyStage(s *spec.Stage) bool {
+	return slices.ContainsFunc(s.GetAnsibler().GetSubPasses(), func(p *spec.StageAnsibler_SubPass) bool {
+		return p.Kind == spec.StageAnsibler_RECONCILE_LOADBALANCERS
+	})
+}
 
 func isDnsStage(s *spec.Stage) bool {
 	return slices.ContainsFunc(s.GetTerraformer().GetSubPasses(), func(p *spec.StageTerraformer_SubPass) bool {
@@ -92,7 +96,7 @@ func TestScheduleAdditionLoadBalancerNodePoolsPointsTheDnsToBuiltNodesAfterEnvoy
 	if got, want := terraformerPasses(join), []spec.StageTerraformer_SubPassKind{spec.StageTerraformer_UPDATE_DNS}; !slices.Equal(got, want) {
 		t.Fatalf("terraformer passes of the join = %v, want %v", got, want)
 	}
-	if envoy, dns := stageIndex(join, isAnsibler), stageIndex(join, isDnsStage); envoy < 0 || dns < envoy {
+	if envoy, dns := stageIndex(join, isEnvoyStage), stageIndex(join, isDnsStage); envoy < 0 || dns < envoy {
 		t.Fatalf("stage pointing the DNS = %d, envoy stage = %d, want the DNS after envoy", dns, envoy)
 	}
 }
