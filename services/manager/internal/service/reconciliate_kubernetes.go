@@ -31,7 +31,7 @@ type KubernetesReconciliate struct {
 	Current *spec.Clusters
 	Desired *spec.Clusters
 
-	// Buffer is the infra command buffer of the cluster.
+	// Buffer is the warm nodepool buffer of the cluster.
 	Buffer map[string]*spec.InfraNodePool
 }
 
@@ -107,7 +107,7 @@ func ScheduleJoinsInNodePools(
 			added = diff.PartiallyAdded[np]
 		}
 
-		if staleBuild(current, buffer[spec.InfraCommandBufferKey(k8sID, np)], src) {
+		if staleBuild(current, buffer[spec.WarmNodePoolBufferKey(k8sID, np)], src) {
 			continue
 		}
 		built := nodepools.BuiltNodeNames(src, added)
@@ -1320,7 +1320,7 @@ func ScheduleDeletionsInNodePools(
 		}...)
 	}
 
-	// The infrastructure of dynamic nodes is destroyed by the infra command buffer, once
+	// The infrastructure of dynamic nodes is destroyed by the warm nodepool buffer, once
 	// the deletion drained them and committed.
 
 	for np, nodes := range diff.PartiallyDeleted {

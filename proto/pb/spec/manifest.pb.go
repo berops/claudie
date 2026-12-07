@@ -647,9 +647,9 @@ type ClusterState struct {
 	State    *Workflow              `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
 	InFlight *TaskEvent             `protobuf:"bytes,5,opt,name=inFlight,proto3" json:"inFlight,omitempty"`
 	Counters *Counters              `protobuf:"bytes,6,opt,name=counters,proto3" json:"counters,omitempty"`
-	// The infra command buffer: the infrastructure of dynamic nodepools that exists, or may
+	// The warm nodepool buffer: the infrastructure of dynamic nodepools that exists, or may
 	// exist, outside of the current state, keyed by "<cluster id>/<nodepool name>".
-	InfraCommandBuffer map[string]*InfraNodePool `protobuf:"bytes,7,rep,name=infraCommandBuffer,proto3" json:"infraCommandBuffer,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	WarmNodePoolBuffer map[string]*InfraNodePool `protobuf:"bytes,7,rep,name=warmNodePoolBuffer,proto3" json:"warmNodePoolBuffer,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -712,15 +712,15 @@ func (x *ClusterState) GetCounters() *Counters {
 	return nil
 }
 
-func (x *ClusterState) GetInfraCommandBuffer() map[string]*InfraNodePool {
+func (x *ClusterState) GetWarmNodePoolBuffer() map[string]*InfraNodePool {
 	if x != nil {
-		return x.InfraCommandBuffer
+		return x.WarmNodePoolBuffer
 	}
 	return nil
 }
 
 // InfraNodePool is the infrastructure of a dynamic nodepool of a kubernetes or loadbalancer
-// cluster tracked by the infra command buffer.
+// cluster tracked by the warm nodepool buffer.
 type InfraNodePool struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Id of the kubernetes or loadbalancer cluster of the nodepool.
@@ -838,7 +838,7 @@ func (x *InfraNodePool) GetPrepared() string {
 	return ""
 }
 
-// InfraTask is a task of the infra command buffer, worked on next to the InFlight task.
+// InfraTask is a task of the warm nodepool buffer, worked on next to the InFlight task.
 type InfraTask struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -6376,8 +6376,8 @@ const file_spec_manifest_proto_rawDesc = "" +
 	"\x05state\x18\x04 \x01(\v2\x0e.spec.WorkflowR\x05state\x12+\n" +
 	"\binFlight\x18\x05 \x01(\v2\x0f.spec.TaskEventR\binFlight\x12*\n" +
 	"\bcounters\x18\x06 \x01(\v2\x0e.spec.CountersR\bcounters\x12Z\n" +
-	"\x12infraCommandBuffer\x18\a \x03(\v2*.spec.ClusterState.InfraCommandBufferEntryR\x12infraCommandBuffer\x1aZ\n" +
-	"\x17InfraCommandBufferEntry\x12\x10\n" +
+	"\x12warmNodePoolBuffer\x18\a \x03(\v2*.spec.ClusterState.WarmNodePoolBufferEntryR\x12warmNodePoolBuffer\x1aZ\n" +
+	"\x17WarmNodePoolBufferEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12)\n" +
 	"\x05value\x18\x02 \x01(\v2\x13.spec.InfraNodePoolR\x05value:\x028\x01\"\xc7\x03\n" +
 	"\rInfraNodePool\x12\x1c\n" +
@@ -6870,7 +6870,7 @@ var file_spec_manifest_proto_goTypes = []any{
 	nil,                                      // 32: spec.Counters.K8sAutoscaledNodePoolScaleUpFailedEntry
 	nil,                                      // 33: spec.Counters.K8sNodePoolConsecutiveAddNodesFailuresEntry
 	nil,                                      // 34: spec.Counters.LbNodePoolConsecutiveAddNodesFailuresEntry
-	nil,                                      // 35: spec.ClusterState.InfraCommandBufferEntry
+	nil,                                      // 35: spec.ClusterState.WarmNodePoolBufferEntry
 	(*Role_Settings)(nil),                    // 36: spec.Role.Settings
 	(*Unreachable_ListOfNodeEndpoints)(nil),  // 37: spec.Unreachable.ListOfNodeEndpoints
 	(*Unreachable_UnreachableNodePools)(nil), // 38: spec.Unreachable.UnreachableNodePools
@@ -6970,7 +6970,7 @@ var file_spec_manifest_proto_depIdxs = []int32{
 	17,  // 9: spec.ClusterState.state:type_name -> spec.Workflow
 	23,  // 10: spec.ClusterState.inFlight:type_name -> spec.TaskEvent
 	9,   // 11: spec.ClusterState.counters:type_name -> spec.Counters
-	35,  // 12: spec.ClusterState.infraCommandBuffer:type_name -> spec.ClusterState.InfraCommandBufferEntry
+	35,  // 12: spec.ClusterState.warmNodePoolBuffer:type_name -> spec.ClusterState.WarmNodePoolBufferEntry
 	114, // 13: spec.InfraNodePool.nodepool:type_name -> spec.NodePool
 	115, // 14: spec.InfraNodePool.leaving:type_name -> spec.Node
 	115, // 15: spec.InfraNodePool.destroyable:type_name -> spec.Node
@@ -7054,7 +7054,7 @@ var file_spec_manifest_proto_depIdxs = []int32{
 	111, // 93: spec.TaskResult.update:type_name -> spec.TaskResult.UpdateState
 	112, // 94: spec.TaskResult.clear:type_name -> spec.TaskResult.ClearState
 	10,  // 95: spec.Config.ClustersEntry.value:type_name -> spec.ClusterState
-	11,  // 96: spec.ClusterState.InfraCommandBufferEntry.value:type_name -> spec.InfraNodePool
+	11,  // 96: spec.ClusterState.WarmNodePoolBufferEntry.value:type_name -> spec.InfraNodePool
 	40,  // 97: spec.Unreachable.UnreachableNodePools.nodepools:type_name -> spec.Unreachable.UnreachableNodePools.NodepoolsEntry
 	38,  // 98: spec.Unreachable.LoadbalancersEntry.value:type_name -> spec.Unreachable.UnreachableNodePools
 	37,  // 99: spec.Unreachable.UnreachableNodePools.NodepoolsEntry.value:type_name -> spec.Unreachable.ListOfNodeEndpoints

@@ -1,5 +1,5 @@
 ---
-# Prepares the nodes of the kubernetes cluster a task of the infra command buffer built, before
+# Prepares the nodes of the kubernetes cluster a task of the warm nodepool buffer built, before
 # an InFlight task joins them. Run by the ansibler on the PREPARE_NODES stage, see task_prepare_nodes.go.
 
 - name: Configure apt on the new nodes

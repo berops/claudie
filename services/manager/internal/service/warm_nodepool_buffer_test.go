@@ -87,15 +87,15 @@ func terraformerStage(kind spec.StageTerraformer_SubPassKind) *spec.Stage {
 }
 
 func destroyableWorkNodes(buffer map[string]*spec.InfraNodePool, clusterID string) []string {
-	return nodepools.NodeNames(buffer[spec.InfraCommandBufferKey(clusterID, "work")].GetDestroyable())
+	return nodepools.NodeNames(buffer[spec.WarmNodePoolBufferKey(clusterID, "work")].GetDestroyable())
 }
 
 func leavingNodes(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) []string {
-	return nodepools.NodeNames(buffer[spec.InfraCommandBufferKey(clusterID, nodepool)].GetLeaving())
+	return nodepools.NodeNames(buffer[spec.WarmNodePoolBufferKey(clusterID, nodepool)].GetLeaving())
 }
 
 func isOutside(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) bool {
-	return outside(buffer[spec.InfraCommandBufferKey(clusterID, nodepool)])
+	return outside(buffer[spec.WarmNodePoolBufferKey(clusterID, nodepool)])
 }
 
 func retainedNodeNames(retained map[string]*spec.Update_RetainedNodes, clusterID, nodepool string) []string {
@@ -148,7 +148,7 @@ func TestReleaseCommittedHandsDrainedNodesToTheBuffer(t *testing.T) {
 func TestCompleteInfraTaskDropsTheDestroyedNodes(t *testing.T) {
 	current := bufferState(bufferNodePool("work", "work-1"))
 	buffer := drainedWorkNodes(current, "work-2")
-	key := spec.InfraCommandBufferKey(current.K8S.ClusterInfo.Id(), "work")
+	key := spec.WarmNodePoolBufferKey(current.K8S.ClusterInfo.Id(), "work")
 
 	if !scheduleInfraTasks(buffer, current, current, nil, nil) {
 		t.Fatalf("infra task scheduled for drained nodes = false, want true")
@@ -178,7 +178,7 @@ func TestCompleteInfraTaskKeepsTheNodePoolWhileOnlyItUsesItsCommonInfra(t *testi
 			buffer := make(map[string]*spec.InfraNodePool)
 			recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWholeNodePool(draining, "far")})
 			releaseCommitted(buffer, kDeleteWholeNodePool(draining, "far"), tt.current, true)
-			key := spec.InfraCommandBufferKey(tt.current.K8S.ClusterInfo.Id(), "far")
+			key := spec.WarmNodePoolBufferKey(tt.current.K8S.ClusterInfo.Id(), "far")
 
 			scheduleInfraTasks(buffer, tt.current, tt.current, nil, nil)
 			if got := buffer[key].GetTask().GetTask().GetUpdate().GetDeletedK8SNodes().GetWhole(); got == nil {
@@ -218,7 +218,7 @@ func TestScheduleInfraTasksPausesBehindLowerPriority(t *testing.T) {
 func TestFailedInfraTaskIsScheduledAgain(t *testing.T) {
 	current := bufferState(bufferNodePool("work", "work-1"))
 	buffer := drainedWorkNodes(current, "work-2")
-	key := spec.InfraCommandBufferKey(current.K8S.ClusterInfo.Id(), "work")
+	key := spec.WarmNodePoolBufferKey(current.K8S.ClusterInfo.Id(), "work")
 	scheduleInfraTasks(buffer, current, current, nil, nil)
 	failed := buffer[key].Task.Id
 
@@ -362,7 +362,7 @@ func TestScheduleInfraTasksDestroysAbandonedNodePoolsNoTaskHolds(t *testing.T) {
 
 // destroysWhole returns whether the task of the buffer destroys the nodepool of the cluster as a whole.
 func destroysWhole(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) bool {
-	whole, _ := deletedNodes(buffer[spec.InfraCommandBufferKey(clusterID, nodepool)].GetTask().GetTask().GetUpdate())
+	whole, _ := deletedNodes(buffer[spec.WarmNodePoolBufferKey(clusterID, nodepool)].GetTask().GetTask().GetUpdate())
 	return whole
 }
 

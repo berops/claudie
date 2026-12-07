@@ -153,7 +153,7 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 			}
 
 			// The infrastructure of nodepools outside of the current state is destroyed along with the clusters.
-			del = withOutsideNodePools(del, state.InfraCommandBuffer)
+			del = withOutsideNodePools(del, state.WarmNodePoolBuffer)
 
 			if err := managementcluster.DeleteKubeconfig(pending.Name, del); err != nil {
 				logger.Err(err).Msg("Failed to delete kubeconfig secret in the management cluster")
@@ -264,7 +264,7 @@ Failed to extract state from failed 'InFlight' state: %v
 				updatedCredentials = rotateCredentials(desiredState, taskNodePools(state.InFlight)...) || updatedCredentials
 			}
 			updatedCredentials = updateCredentials(current, desiredState) || updatedCredentials
-			updatedCredentials = rotateCredentials(desiredState, bufferNodePools(state.InfraCommandBuffer)...) || updatedCredentials
+			updatedCredentials = rotateCredentials(desiredState, bufferNodePools(state.WarmNodePoolBuffer)...) || updatedCredentials
 
 			if updatedCredentials {
 				clusterResult[cluster] = NotReady
@@ -287,9 +287,9 @@ Failed to extract state from failed 'InFlight' state: %v
 
 			// The common infrastructure of a nodepool the buffer destroyed is removed before
 			// anything else, as long as it exists only it is rendered with its provider.
-			if removing := removingNodePool(state.InfraCommandBuffer, current); lastTask == nil && removing != nil {
+			if removing := removingNodePool(state.WarmNodePoolBuffer, current); lastTask == nil && removing != nil {
 				logger.Info().Msgf("Scheduling removal of the common infrastructure of destroyed nodepool %q", removing.Nodepool.Name)
-				state.InFlight = ScheduleRemoveCommonInfra(current, state.InfraCommandBuffer, removing)
+				state.InFlight = ScheduleRemoveCommonInfra(current, state.WarmNodePoolBuffer, removing)
 				clusterResult[cluster] = Reschedule
 				break event_switch
 			}
@@ -359,7 +359,7 @@ Failed to extract state from failed 'InFlight' state: %v
 				// For handling unreachable nodes use the actual `desiredState` as is in the
 				// InputManifest needs to be used as nodes could have been manually deleted by the user.
 				// Otherwise these changes will never be tracked and form a endless loop.
-				next, err := handleClusterUnknownNodes(logger, current, desiredState, state.InfraCommandBuffer, diff, nodesStatus, hc)
+				next, err := handleClusterUnknownNodes(logger, current, desiredState, state.WarmNodePoolBuffer, diff, nodesStatus, hc)
 				if err != nil {
 					logger.
 						Debug().
@@ -413,7 +413,7 @@ Failed to extract state from failed 'InFlight' state: %v
 				break
 			}
 
-			if state.InFlight = handleUpdate(hc, diff, current, localDesired, state.InfraCommandBuffer, lastTask != nil); state.InFlight != nil {
+			if state.InFlight = handleUpdate(hc, diff, current, localDesired, state.WarmNodePoolBuffer, lastTask != nil); state.InFlight != nil {
 				clusterResult[cluster] = Reschedule
 
 				logger.
@@ -428,7 +428,7 @@ Failed to extract state from failed 'InFlight' state: %v
 				// For handling unreachable nodes use the actual `desiredState` as is in the
 				// InputManifest needs to be used as nodes could have been manually deleted by the user.
 				// Otherwise these changes will never be tracked and form a endless loop.
-				next, err := handleClusterUnknownNodes(logger, current, desiredState, state.InfraCommandBuffer, diff, nodesStatus, hc)
+				next, err := handleClusterUnknownNodes(logger, current, desiredState, state.WarmNodePoolBuffer, diff, nodesStatus, hc)
 				if err != nil {
 					clusterResult[cluster] = NotReady
 
@@ -489,7 +489,7 @@ Failed to extract state from failed 'InFlight' state: %v
 						// For handling unreachable nodes use the actual `desiredState` as is in the
 						// InputManifest needs to be used as nodes could have been manually deleted by the user.
 						// Otherwise these changes will never be tracked and form a endless loop.
-						next, err := handleClusterUnknownNodes(logger, current, desiredState, state.InfraCommandBuffer, diff, nodesStatus, hc)
+						next, err := handleClusterUnknownNodes(logger, current, desiredState, state.WarmNodePoolBuffer, diff, nodesStatus, hc)
 						if err != nil {
 							clusterResult[cluster] = NotReady
 
@@ -539,14 +539,14 @@ Failed to extract state from failed 'InFlight' state: %v
 			}
 		}
 
-		if state.InfraCommandBuffer == nil {
-			state.InfraCommandBuffer = make(map[string]*spec.InfraNodePool)
+		if state.WarmNodePoolBuffer == nil {
+			state.WarmNodePoolBuffer = make(map[string]*spec.InfraNodePool)
 		}
 
 		// A task changing the infrastructure of nodepools the buffer still works on waits
 		// for the buffer, which starts nothing more the task would wait for.
 		var waiting *spec.TaskEvent
-		if state.InFlight != previousInFlight && waitsForBuffer(state.InfraCommandBuffer, state.InFlight) {
+		if state.InFlight != previousInFlight && waitsForBuffer(state.WarmNodePoolBuffer, state.InFlight) {
 			logger.Info().Msgf("Task %q waits for the buffer to finish working on its nodepools", state.InFlight.Description)
 			waiting, state.InFlight = state.InFlight, previousInFlight
 			clusterResult[cluster] = NotReady
@@ -554,20 +554,20 @@ Failed to extract state from failed 'InFlight' state: %v
 
 		// What the InFlight task works on outside of the current state is recorded
 		// from the moment it is scheduled.
-		recordInFlight(state.InfraCommandBuffer, state.InFlight)
+		recordInFlight(state.WarmNodePoolBuffer, state.InFlight)
 
 		// The buffer builds desired nodes and destroys drained ones next to the InFlight
 		// task, unless the InFlight task is a failed one that was not scheduled again.
 		held := clusterResult[cluster] != Reschedule && state.InFlight != nil && state.InFlight == previousInFlight
 		if isUpdate && !held {
-			settleBuffer(state.InfraCommandBuffer, current, desiredState, state.InFlight)
-			if scheduleInfraTasks(state.InfraCommandBuffer, current, desiredState, state.InFlight, waiting) {
+			settleBuffer(state.WarmNodePoolBuffer, current, desiredState, state.InFlight)
+			if scheduleInfraTasks(state.WarmNodePoolBuffer, current, desiredState, state.InFlight, waiting) {
 				logger.Info().Msg("Scheduled tasks building or destroying the infrastructure of nodepools")
 				clusterResult[cluster] = Reschedule
 			}
 		}
 		// A task of the buffer that moved to its next stage is published even next to a held task.
-		publishesInfra = publishesInfra || hasTasksToPublish(state.InfraCommandBuffer)
+		publishesInfra = publishesInfra || hasTasksToPublish(state.WarmNodePoolBuffer)
 
 		switch clusterResult[cluster] {
 		case Reschedule, NoReschedule:

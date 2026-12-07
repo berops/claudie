@@ -76,8 +76,8 @@ func bufferResultWakes(t *testing.T, state manifest.State) bool {
 	ctx := context.Background()
 	np := bufferNodePool("work", "work-1")
 	current := bufferState(np)
-	key := spec.InfraCommandBufferKey(current.K8S.ClusterInfo.Id(), np.Name)
-	buffer, err := store.ConvertFromGRPCInfraCommandBuffer(map[string]*spec.InfraNodePool{key: {
+	key := spec.WarmNodePoolBufferKey(current.K8S.ClusterInfo.Id(), np.Name)
+	buffer, err := store.ConvertFromGRPCWarmNodePoolBuffer(map[string]*spec.InfraNodePool{key: {
 		ClusterId:   current.K8S.ClusterInfo.Id(),
 		Nodepool:    nodepools.WithoutNodes(np),
 		Destroyable: []*spec.Node{{Name: "work-2"}},
@@ -88,10 +88,10 @@ func bufferResultWakes(t *testing.T, state manifest.State) bool {
 		},
 	}})
 	if err != nil {
-		t.Fatalf("convert infra command buffer: %v", err)
+		t.Fatalf("convert warm nodepool buffer: %v", err)
 	}
 	cluster := storedState(t, current)
-	cluster.InfraCommandBuffer = buffer
+	cluster.WarmNodePoolBuffer = buffer
 
 	st := store.NewInMemoryStore()
 	if err := st.CreateConfig(ctx, &store.Config{Name: "manifest", Clusters: map[string]*store.ClusterState{"sim": cluster}}); err != nil {

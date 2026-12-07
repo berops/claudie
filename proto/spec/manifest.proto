@@ -56,13 +56,13 @@ message ClusterState {
   TaskEvent inFlight = 5;
   Counters counters = 6;
 
-  // The infra command buffer: the infrastructure of dynamic nodepools that exists, or may
+  // The warm nodepool buffer: the infrastructure of dynamic nodepools that exists, or may
   // exist, outside of the current state, keyed by "<cluster id>/<nodepool name>".
-  map<string, InfraNodePool> infraCommandBuffer = 7;
+  map<string, InfraNodePool> warmNodePoolBuffer = 7;
 }
 
 // InfraNodePool is the infrastructure of a dynamic nodepool of a kubernetes or loadbalancer
-// cluster tracked by the infra command buffer.
+// cluster tracked by the warm nodepool buffer.
 message InfraNodePool {
   // Phase is where the nodepool is in its lifecycle, while its infrastructure, or the common
   // infrastructure it uses, may exist outside of the current state.
@@ -104,7 +104,7 @@ message InfraNodePool {
   string prepared = 12;
 }
 
-// InfraTask is a task of the infra command buffer, worked on next to the InFlight task.
+// InfraTask is a task of the warm nodepool buffer, worked on next to the InFlight task.
 message InfraTask {
   string id = 1;
   Task task = 2;

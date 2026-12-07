@@ -157,7 +157,7 @@ const (
 	StageAnsibler_NODE_ADDITION                 StageAnsibler_SubPassKind = 11
 	StageAnsibler_UPGRADE_K8S_VERSION           StageAnsibler_SubPassKind = 12
 	StageAnsibler_RECONCILE_CONTAINERD_CONFIG   StageAnsibler_SubPassKind = 13
-	// Prepares the nodes a task of the infra command buffer built for joining, touching no other node.
+	// Prepares the nodes a task of the warm nodepool buffer built for joining, touching no other node.
 	StageAnsibler_PREPARE_NODES StageAnsibler_SubPassKind = 14
 	// Sets the installation proxy environment variables on the nodes a task added, touching no other node.
 	StageAnsibler_UPDATE_PROXY_ENVS_ON_NEW_NODES StageAnsibler_SubPassKind = 15

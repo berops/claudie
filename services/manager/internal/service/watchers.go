@@ -51,9 +51,9 @@ func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
 
 	clusters:
 		for cluster, state := range scheduled.Clusters {
-			buffer, err := store.ConvertToGRPCInfraCommandBuffer(state.InfraCommandBuffer)
+			buffer, err := store.ConvertToGRPCWarmNodePoolBuffer(state.WarmNodePoolBuffer)
 			if err != nil {
-				logger.Err(err).Msgf("Failed to unmarshal the infra command buffer of cluster %q", cluster)
+				logger.Err(err).Msgf("Failed to unmarshal the warm nodepool buffer of cluster %q", cluster)
 				continue clusters
 			}
 
@@ -64,8 +64,8 @@ func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
 			}
 
 			if s.publishInfraTasks(ctx, scheduled.Name, cluster, current, buffer) {
-				if state.InfraCommandBuffer, err = store.ConvertFromGRPCInfraCommandBuffer(buffer); err != nil {
-					logger.Err(err).Msgf("Failed to marshal the infra command buffer of cluster %q", cluster)
+				if state.WarmNodePoolBuffer, err = store.ConvertFromGRPCWarmNodePoolBuffer(buffer); err != nil {
+					logger.Err(err).Msgf("Failed to marshal the warm nodepool buffer of cluster %q", cluster)
 					continue clusters
 				}
 				if err := s.store.UpdateConfig(ctx, scheduled); err != nil {

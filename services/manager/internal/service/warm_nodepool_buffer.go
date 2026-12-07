@@ -11,7 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// The infra command buffer records the infrastructure of dynamic nodepools that exists, or may
+// The warm nodepool buffer records the infrastructure of dynamic nodepools that exists, or may
 // exist, outside of the current state: nodepools being added or destroyed as a whole, and nodes
 // leaving the cluster. Every reader takes that infrastructure from the buffer, whatever order
 // the tasks working on it commit in.
@@ -19,7 +19,7 @@ import (
 // bufferEntry returns the entry of the nodepool of the cluster, created in the passed in phase if
 // the buffer has none.
 func bufferEntry(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.NodePool, phase spec.InfraNodePool_Phase) *spec.InfraNodePool {
-	key := spec.InfraCommandBufferKey(clusterID, np.Name)
+	key := spec.WarmNodePoolBufferKey(clusterID, np.Name)
 	e, ok := buffer[key]
 	if !ok {
 		e = &spec.InfraNodePool{ClusterId: clusterID, Nodepool: nodepools.WithoutNodes(np), Phase: phase}
@@ -118,7 +118,7 @@ func (r removal) removes(clusterID, nodepool, node string) bool {
 	if r.all || slices.Contains(r.clusters, clusterID) || slices.Contains(r.nodepools[clusterID], nodepool) {
 		return true
 	}
-	return slices.Contains(r.nodes[spec.InfraCommandBufferKey(clusterID, nodepool)], node)
+	return slices.Contains(r.nodes[spec.WarmNodePoolBufferKey(clusterID, nodepool)], node)
 }
 
 // removeFrom removes from the clusters the loadbalancers, nodepools and nodes the task removes.
@@ -133,7 +133,7 @@ func (r removal) removeFrom(c *spec.Clusters) {
 		nps := clusterNodePools(c, clusterID)
 		*nps = slices.DeleteFunc(*nps, func(np *spec.NodePool) bool { return slices.Contains(r.nodepools[clusterID], np.Name) })
 		for _, np := range *nps {
-			nodepools.DeleteNodes(np, r.nodes[spec.InfraCommandBufferKey(clusterID, np.Name)])
+			nodepools.DeleteNodes(np, r.nodes[spec.WarmNodePoolBufferKey(clusterID, np.Name)])
 		}
 	}
 }
@@ -153,7 +153,7 @@ func removedBy(task *spec.Task) removal {
 			r.nodepools[clusterID] = append(r.nodepools[clusterID], nodepool)
 			return
 		}
-		key := spec.InfraCommandBufferKey(clusterID, nodepool)
+		key := spec.WarmNodePoolBufferKey(clusterID, nodepool)
 		r.nodes[key] = append(r.nodes[key], nodes...)
 	}
 
@@ -281,7 +281,7 @@ func clusterNodePools(c *spec.Clusters, clusterID string) *[]*spec.NodePool {
 // heldNodeNames returns the names of the nodes of the nodepool whose infrastructure the buffer
 // still holds.
 func heldNodeNames(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) []string {
-	e := buffer[spec.InfraCommandBufferKey(clusterID, nodepool)]
+	e := buffer[spec.WarmNodePoolBufferKey(clusterID, nodepool)]
 	return nodepools.NodeNames(slices.Concat(e.GetLeaving(), e.GetDestroyable()))
 }
 
@@ -309,7 +309,7 @@ func reusableNodes(buffer map[string]*spec.InfraNodePool, clusterID string, np *
 	if heldForTeardown(buffer, clusterID, np) {
 		return nil
 	}
-	e := buffer[spec.InfraCommandBufferKey(clusterID, np.Name)]
+	e := buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)]
 	var out []*spec.Node
 	for _, n := range e.GetBuilt() {
 		out = append(out, proto.Clone(n).(*spec.Node))

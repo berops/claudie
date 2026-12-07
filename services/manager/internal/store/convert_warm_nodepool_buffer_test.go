@@ -13,16 +13,16 @@ import (
 	"google.golang.org/protobuf/testing/protocmp"
 )
 
-func TestInfraCommandBufferSurvivesTheDatabase(t *testing.T) {
-	buffer := infraCommandBuffer(t)
+func TestWarmNodePoolBufferSurvivesTheDatabase(t *testing.T) {
+	buffer := warmNodePoolBuffer(t)
 
 	if diff := cmp.Diff(buffer, throughTheDatabase(t, buffer), protocmp.Transform()); diff != "" {
-		t.Fatalf("infra command buffer after storing and loading it differs (-want +got):\n%s", diff)
+		t.Fatalf("warm nodepool buffer after storing and loading it differs (-want +got):\n%s", diff)
 	}
 }
 
-func TestInfraCommandBufferIsReadableInTheDatabase(t *testing.T) {
-	doc := storedDocument(t, infraCommandBuffer(t))
+func TestWarmNodePoolBufferIsReadableInTheDatabase(t *testing.T) {
+	doc := storedDocument(t, warmNodePoolBuffer(t))
 
 	for path, want := range map[string]string{
 		"clusterId":        "cluster-abcdefg",
@@ -38,7 +38,7 @@ func TestInfraCommandBufferIsReadableInTheDatabase(t *testing.T) {
 	}
 }
 
-func infraCommandBuffer(t *testing.T) map[string]*spec.InfraNodePool {
+func warmNodePoolBuffer(t *testing.T) map[string]*spec.InfraNodePool {
 	t.Helper()
 	node := nodeWithEveryField(t)
 	entry := &spec.InfraNodePool{
@@ -63,7 +63,7 @@ func infraCommandBuffer(t *testing.T) map[string]*spec.InfraNodePool {
 			Task:        &spec.Task{Do: &spec.Task_Update{Update: &spec.Update{}}},
 		},
 	}
-	return map[string]*spec.InfraNodePool{spec.InfraCommandBufferKey(entry.ClusterId, entry.Nodepool.Name): entry}
+	return map[string]*spec.InfraNodePool{spec.WarmNodePoolBufferKey(entry.ClusterId, entry.Nodepool.Name): entry}
 }
 
 // nodeWithEveryField returns a node with every field set, so that a field added to nodes later
@@ -96,20 +96,20 @@ func throughTheDatabase(t *testing.T, buffer map[string]*spec.InfraNodePool) map
 	if err := bson.Unmarshal(storedDocument(t, buffer), &loaded); err != nil {
 		t.Fatalf("unmarshal stored cluster state: %v", err)
 	}
-	out, err := store.ConvertToGRPCInfraCommandBuffer(loaded.InfraCommandBuffer)
+	out, err := store.ConvertToGRPCWarmNodePoolBuffer(loaded.WarmNodePoolBuffer)
 	if err != nil {
-		t.Fatalf("convert stored infra command buffer: %v", err)
+		t.Fatalf("convert stored warm nodepool buffer: %v", err)
 	}
 	return out
 }
 
 func storedDocument(t *testing.T, buffer map[string]*spec.InfraNodePool) bson.Raw {
 	t.Helper()
-	db, err := store.ConvertFromGRPCInfraCommandBuffer(buffer)
+	db, err := store.ConvertFromGRPCWarmNodePoolBuffer(buffer)
 	if err != nil {
-		t.Fatalf("convert infra command buffer: %v", err)
+		t.Fatalf("convert warm nodepool buffer: %v", err)
 	}
-	b, err := bson.Marshal(store.ClusterState{InfraCommandBuffer: db})
+	b, err := bson.Marshal(store.ClusterState{WarmNodePoolBuffer: db})
 	if err != nil {
 		t.Fatalf("marshal cluster state: %v", err)
 	}
@@ -119,7 +119,7 @@ func storedDocument(t *testing.T, buffer map[string]*spec.InfraNodePool) bson.Ra
 // storedString returns the string at the dotted path inside the first stored buffer entry.
 func storedString(t *testing.T, doc bson.Raw, path string) string {
 	t.Helper()
-	v, err := doc.LookupErr(append([]string{"infraCommandBuffer", "0"}, strings.Split(path, ".")...)...)
+	v, err := doc.LookupErr(append([]string{"warmNodePoolBuffer", "0"}, strings.Split(path, ".")...)...)
 	if err != nil {
 		t.Fatalf("stored document has no %s: %v", path, err)
 	}

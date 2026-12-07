@@ -64,7 +64,7 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 		// no two clusters (including LB) can share the same name.
 		current := pending.Clusters[cluster].GetCurrent()
 		// Nodepools outside of the current state keep their names and immutable state until joined.
-		existing := withOutsideNodePools(current, pending.Clusters[cluster].GetInfraCommandBuffer())
+		existing := withOutsideNodePools(current, pending.Clusters[cluster].GetWarmNodePoolBuffer())
 
 		// Resolve references to same nodopool types used in both
 		// states, current and desired.
@@ -129,7 +129,7 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 		// After transferring the existing state we fill the remaining
 		// missing dynamic nodes, as the [spec.DynamicNodePool.Count]
 		// could have changed.
-		PopulateDynamicNodesForClusters(desired, pending.Clusters[cluster].GetInfraCommandBuffer())
+		PopulateDynamicNodesForClusters(desired, pending.Clusters[cluster].GetWarmNodePoolBuffer())
 
 		// validation of the Manifest assures that the number of
 		// roles is limited and that we will always be able to

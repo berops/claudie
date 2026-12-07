@@ -85,11 +85,11 @@ type ClusterState struct {
 	State    Workflow   `bson:"state"`
 	Counters Counters   `bson:"counters"`
 
-	// InfraCommandBuffer holds the entries of the infra command buffer, ordered by their keys.
-	InfraCommandBuffer []InfraNodePool `bson:"infraCommandBuffer"`
+	// WarmNodePoolBuffer holds the entries of the warm nodepool buffer, ordered by their keys.
+	WarmNodePoolBuffer []InfraNodePool `bson:"warmNodePoolBuffer"`
 }
 
-// InfraNodePool is an entry of the infra command buffer. The nodepool and the task carry
+// InfraNodePool is an entry of the warm nodepool buffer. The nodepool and the task carry
 // credentials, so they are stored marshalled, as the current state is.
 type InfraNodePool struct {
 	ClusterId   string     `bson:"clusterId"`

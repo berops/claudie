@@ -185,7 +185,7 @@ func inFlightNodes(inFlight *spec.TaskEvent) map[string][]string {
 	out := make(map[string][]string)
 	hold := func(clusterID string, np *spec.NodePool) {
 		if np != nil {
-			key := spec.InfraCommandBufferKey(clusterID, np.Name)
+			key := spec.WarmNodePoolBufferKey(clusterID, np.Name)
 			out[key] = append(out[key], nodepools.NodeNames(np.Nodes)...)
 		}
 	}
@@ -252,7 +252,7 @@ func scheduleInfraTasks(buffer map[string]*spec.InfraNodePool, current, desired 
 			continue
 		}
 		for _, np := range nodepools.Dynamic(*wanted) {
-			e := buffer[spec.InfraCommandBufferKey(clusterID, np.Name)]
+			e := buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)]
 			if !idle(e) || heldForTeardown(buffer, clusterID, np) || len(e.GetDestroyable()) > 0 || changed.of(clusterID, np.Name) {
 				continue
 			}
@@ -302,7 +302,7 @@ type nodePoolChanges struct {
 }
 
 func (c nodePoolChanges) of(clusterID, nodepool string) bool {
-	return c.all || c.clusters[clusterID] || c.nodepools[spec.InfraCommandBufferKey(clusterID, nodepool)]
+	return c.all || c.clusters[clusterID] || c.nodepools[spec.WarmNodePoolBufferKey(clusterID, nodepool)]
 }
 
 // with returns the nodepools either of the changes change.
@@ -334,7 +334,7 @@ func changedNodePools(task *spec.TaskEvent) nodePoolChanges {
 	k8sID := update.GetState().GetK8S().GetClusterInfo().Id()
 	mark := func(clusterID, nodepool string) {
 		if nodepool != "" {
-			c.nodepools[spec.InfraCommandBufferKey(clusterID, nodepool)] = true
+			c.nodepools[spec.WarmNodePoolBufferKey(clusterID, nodepool)] = true
 		}
 	}
 	for _, stage := range task.GetPipeline() {
@@ -648,7 +648,7 @@ func hasCommonInfra(buffer map[string]*spec.InfraNodePool, current *spec.Cluster
 // it as it was before its common infrastructure or machines changed, which is torn down before the
 // nodepool is added again.
 func heldForTeardown(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.NodePool) bool {
-	e := buffer[spec.InfraCommandBufferKey(clusterID, np.Name)]
+	e := buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)]
 	return tearingDown(e) || (e != nil && !holdsNodePool(e, np))
 }
 
@@ -696,7 +696,7 @@ func removingNodePool(buffer map[string]*spec.InfraNodePool, current *spec.Clust
 // current state use, including those whose common infrastructure is removed after it.
 func ScheduleRemoveCommonInfra(current *spec.Clusters, buffer map[string]*spec.InfraNodePool, removing *spec.InfraNodePool) *spec.TaskEvent {
 	others := maps.Clone(buffer)
-	delete(others, spec.InfraCommandBufferKey(removing.ClusterId, removing.Nodepool.Name))
+	delete(others, spec.WarmNodePoolBufferKey(removing.ClusterId, removing.Nodepool.Name))
 	state := withOutsideNodePools(current, others)
 	update := &spec.Update{State: &spec.Update_State{K8S: state.K8S, LoadBalancers: state.GetLoadBalancers().GetClusters()}}
 	setDeletedNodes(update, removing.ClusterId, removing.Nodepool.Name, nil, proto.Clone(removing.Nodepool).(*spec.NodePool))

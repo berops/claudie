@@ -7,7 +7,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// event is what happens to a nodepool of the infra command buffer, moving it to another phase.
+// event is what happens to a nodepool of the warm nodepool buffer, moving it to another phase.
 type event int
 
 const (
@@ -39,7 +39,7 @@ const (
 	phaseRemoving    = spec.InfraNodePool_REMOVING
 )
 
-// transitions is the lifecycle of a nodepool of the infra command buffer. A nodepool destroyed as
+// transitions is the lifecycle of a nodepool of the warm nodepool buffer. A nodepool destroyed as
 // a whole whose common infrastructure other nodepools use, and a removing nodepool whose common
 // infrastructure was removed, are dropped from the buffer instead.
 var transitions = map[spec.InfraNodePool_Phase]map[event]spec.InfraNodePool_Phase{
@@ -83,7 +83,7 @@ var transitions = map[spec.InfraNodePool_Phase]map[event]spec.InfraNodePool_Phas
 func move(e *spec.InfraNodePool, ev event) error {
 	next, ok := transitions[e.Phase][ev]
 	if !ok {
-		return fmt.Errorf("infra command buffer: no transition of nodepool %q from %v on %v", e.GetNodepool().GetName(), e.Phase, ev)
+		return fmt.Errorf("warm nodepool buffer: no transition of nodepool %q from %v on %v", e.GetNodepool().GetName(), e.Phase, ev)
 	}
 	e.Phase = next
 	return nil
@@ -92,7 +92,7 @@ func move(e *spec.InfraNodePool, ev event) error {
 // moveOrLog moves the nodepool of the entry as [move] does, logging a missing transition.
 func moveOrLog(e *spec.InfraNodePool, ev event) {
 	if err := move(e, ev); err != nil {
-		log.Error().Err(err).Msg("Skipping a transition of the infra command buffer")
+		log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
 	}
 }
 

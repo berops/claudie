@@ -196,9 +196,9 @@ func processInfraTask(
 	stores Stores,
 	work Work,
 ) (acknowledge bool) {
-	buffer, err := store.ConvertToGRPCInfraCommandBuffer(cluster.InfraCommandBuffer)
+	buffer, err := store.ConvertToGRPCWarmNodePoolBuffer(cluster.WarmNodePoolBuffer)
 	if err != nil {
-		logger.Err(err).Msg("Failed to unmarshal the infra command buffer")
+		logger.Err(err).Msg("Failed to unmarshal the warm nodepool buffer")
 		return false
 	}
 
@@ -226,8 +226,8 @@ func processInfraTask(
 		}
 	}
 
-	if cluster.InfraCommandBuffer, err = store.ConvertFromGRPCInfraCommandBuffer(buffer); err != nil {
-		logger.Err(err).Msg("Failed to marshal the infra command buffer")
+	if cluster.WarmNodePoolBuffer, err = store.ConvertFromGRPCWarmNodePoolBuffer(buffer); err != nil {
+		logger.Err(err).Msg("Failed to marshal the warm nodepool buffer")
 		return false
 	}
 	if err := stores.store.UpdateConfig(ctx, im); err != nil {
@@ -457,7 +457,7 @@ func propagateInFlightState(state *store.ClusterState) error {
 
 	PopulateTaskSuccessCounters(t, &state.Counters)
 
-	buffer, err := store.ConvertToGRPCInfraCommandBuffer(state.InfraCommandBuffer)
+	buffer, err := store.ConvertToGRPCWarmNodePoolBuffer(state.WarmNodePoolBuffer)
 	if err != nil {
 		return err
 	}
@@ -471,7 +471,7 @@ func propagateInFlightState(state *store.ClusterState) error {
 		withoutCarriedNodePools(s, committed, t.GetUpdate())
 	}
 	releaseCommitted(buffer, t, s, !inFront)
-	if state.InfraCommandBuffer, err = store.ConvertFromGRPCInfraCommandBuffer(buffer); err != nil {
+	if state.WarmNodePoolBuffer, err = store.ConvertFromGRPCWarmNodePoolBuffer(buffer); err != nil {
 		return err
 	}
 

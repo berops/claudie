@@ -127,7 +127,7 @@ func PopulateDynamicNodesForClusters(c *spec.Clusters, buffer map[string]*spec.I
 		if np.GetDynamicNodePool() == nil {
 			return
 		}
-		nodepools.DeleteNodes(np, nodepools.NodeNames(buffer[spec.InfraCommandBufferKey(clusterID, np.Name)].GetDestroyable()))
+		nodepools.DeleteNodes(np, nodepools.NodeNames(buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)].GetDestroyable()))
 		PopulateDynamicNodes(clusterID, np, reusableNodes(buffer, clusterID, np), heldNodeNames(buffer, clusterID, np.Name)...)
 	}
 

@@ -503,7 +503,7 @@ func ConvertToGRPCClusterState(cluster *ClusterState) (*spec.ClusterState, error
 		out.Counters.LbNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
 	}
 
-	if out.InfraCommandBuffer, err = ConvertToGRPCInfraCommandBuffer(cluster.InfraCommandBuffer); err != nil {
+	if out.WarmNodePoolBuffer, err = ConvertToGRPCWarmNodePoolBuffer(cluster.WarmNodePoolBuffer); err != nil {
 		return nil, err
 	}
 
@@ -542,16 +542,16 @@ func ConvertFromGRPCClusterState(cluster *spec.ClusterState) (*ClusterState, err
 		out.Counters.LbNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
 	}
 
-	if out.InfraCommandBuffer, err = ConvertFromGRPCInfraCommandBuffer(cluster.GetInfraCommandBuffer()); err != nil {
+	if out.WarmNodePoolBuffer, err = ConvertFromGRPCWarmNodePoolBuffer(cluster.GetWarmNodePoolBuffer()); err != nil {
 		return nil, err
 	}
 
 	return &out, nil
 }
 
-// ConvertToGRPCInfraCommandBuffer converts the database representation of the infra command
-// buffer to the grpc representation, keyed by [spec.InfraCommandBufferKey].
-func ConvertToGRPCInfraCommandBuffer(buffer []InfraNodePool) (map[string]*spec.InfraNodePool, error) {
+// ConvertToGRPCWarmNodePoolBuffer converts the database representation of the warm nodepool
+// buffer to the grpc representation, keyed by [spec.WarmNodePoolBufferKey].
+func ConvertToGRPCWarmNodePoolBuffer(buffer []InfraNodePool) (map[string]*spec.InfraNodePool, error) {
 	out := make(map[string]*spec.InfraNodePool, len(buffer))
 	for _, e := range buffer {
 		entry := &spec.InfraNodePool{
@@ -566,7 +566,7 @@ func ConvertToGRPCInfraCommandBuffer(buffer []InfraNodePool) (map[string]*spec.I
 		if e.NodepoolSpec != nil {
 			entry.Nodepool = new(spec.NodePool)
 			if err := proto.Unmarshal(e.NodepoolSpec, entry.Nodepool); err != nil {
-				return nil, fmt.Errorf("failed to unmarshal nodepool %q of infra command buffer entry of cluster %q: %w", e.Nodepool, e.ClusterId, err)
+				return nil, fmt.Errorf("failed to unmarshal nodepool %q of warm nodepool buffer entry of cluster %q: %w", e.Nodepool, e.ClusterId, err)
 			}
 		}
 		if e.Task != nil {
@@ -578,18 +578,18 @@ func ConvertToGRPCInfraCommandBuffer(buffer []InfraNodePool) (map[string]*spec.I
 			if e.Task.Task != nil {
 				entry.Task.Task = new(spec.Task)
 				if err := proto.Unmarshal(e.Task.Task, entry.Task.Task); err != nil {
-					return nil, fmt.Errorf("failed to unmarshal task %q of infra command buffer entry %q of cluster %q: %w", e.Task.Id, e.Nodepool, e.ClusterId, err)
+					return nil, fmt.Errorf("failed to unmarshal task %q of warm nodepool buffer entry %q of cluster %q: %w", e.Task.Id, e.Nodepool, e.ClusterId, err)
 				}
 			}
 		}
-		out[spec.InfraCommandBufferKey(entry.ClusterId, entry.GetNodepool().GetName())] = entry
+		out[spec.WarmNodePoolBufferKey(entry.ClusterId, entry.GetNodepool().GetName())] = entry
 	}
 	return out, nil
 }
 
-// ConvertFromGRPCInfraCommandBuffer deterministically converts the grpc representation of the
-// infra command buffer to the database representation, ordered by the keys of the entries.
-func ConvertFromGRPCInfraCommandBuffer(buffer map[string]*spec.InfraNodePool) ([]InfraNodePool, error) {
+// ConvertFromGRPCWarmNodePoolBuffer deterministically converts the grpc representation of the
+// warm nodepool buffer to the database representation, ordered by the keys of the entries.
+func ConvertFromGRPCWarmNodePoolBuffer(buffer map[string]*spec.InfraNodePool) ([]InfraNodePool, error) {
 	marshaller := proto.MarshalOptions{Deterministic: true}
 	out := make([]InfraNodePool, 0, len(buffer))
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
@@ -607,7 +607,7 @@ func ConvertFromGRPCInfraCommandBuffer(buffer map[string]*spec.InfraNodePool) ([
 		if np := e.GetNodepool(); np != nil {
 			b, err := marshaller.Marshal(np)
 			if err != nil {
-				return nil, fmt.Errorf("failed to marshal nodepool of infra command buffer entry %q: %w", key, err)
+				return nil, fmt.Errorf("failed to marshal nodepool of warm nodepool buffer entry %q: %w", key, err)
 			}
 			entry.NodepoolSpec = b
 		}
@@ -620,7 +620,7 @@ func ConvertFromGRPCInfraCommandBuffer(buffer map[string]*spec.InfraNodePool) ([
 			if task := t.GetTask(); task != nil {
 				b, err := marshaller.Marshal(task)
 				if err != nil {
-					return nil, fmt.Errorf("failed to marshal task of infra command buffer entry %q: %w", key, err)
+					return nil, fmt.Errorf("failed to marshal task of warm nodepool buffer entry %q: %w", key, err)
 				}
 				entry.Task.Task = b
 			}
