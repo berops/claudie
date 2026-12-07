@@ -199,7 +199,7 @@ func (t *Terraform) Destroy() error {
 }
 
 // Plan creates an execution plan saved to planFile inside the [Terraform.Directory]
-// and returns the planned actions of each resource change, keyed by the resource address.
+// and returns the planned actions of each object, see [plannedActions].
 func (t *Terraform) Plan(planFile string) (map[string][]string, error) {
 	if err := t.SpawnProcessLimit.Acquire(context.Background(), 1); err != nil {
 		return nil, fmt.Errorf("failed to prepare tofu plan process: %w", err)
@@ -249,21 +249,36 @@ func (t *Terraform) Plan(planFile string) (map[string][]string, error) {
 		return nil, fmt.Errorf("failed to read plan %s: %w", planFile, err)
 	}
 
+	changes, err := plannedActions(out)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse plan %s: %w", planFile, err)
+	}
+	return changes, nil
+}
+
+// plannedActions returns the actions of each object the JSON plan changes, keyed by its resource
+// address, followed by the deposed key for a deposed object, which shares the address.
+func plannedActions(jsonPlan []byte) (map[string][]string, error) {
 	var plan struct {
 		ResourceChanges []struct {
 			Address string `json:"address"`
+			Deposed string `json:"deposed"`
 			Change  struct {
 				Actions []string `json:"actions"`
 			} `json:"change"`
 		} `json:"resource_changes"`
 	}
-	if err := json.Unmarshal(out, &plan); err != nil {
-		return nil, fmt.Errorf("failed to parse plan %s: %w", planFile, err)
+	if err := json.Unmarshal(jsonPlan, &plan); err != nil {
+		return nil, err
 	}
 
 	changes := make(map[string][]string, len(plan.ResourceChanges))
 	for _, rc := range plan.ResourceChanges {
-		changes[rc.Address] = rc.Change.Actions
+		object := rc.Address
+		if rc.Deposed != "" {
+			object = fmt.Sprintf("%s (deposed %s)", rc.Address, rc.Deposed)
+		}
+		changes[object] = rc.Change.Actions
 	}
 	return changes, nil
 }
