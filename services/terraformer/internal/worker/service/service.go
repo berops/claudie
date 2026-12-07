@@ -83,16 +83,18 @@ func removeContents(dir string) error {
 }
 
 func New(ctx context.Context, opts ...grpc.ServerOption) (*Service, error) {
-	// Working directories a killed process left behind hold the credentials of their providers.
-	if err := removeContents(cluster_builder.Output); err != nil {
-		return nil, fmt.Errorf("failed to remove leftover working directories at %q: %w", cluster_builder.Output, err)
-	}
-
 	listenerAddress := net.JoinHostPort("0.0.0.0", fmt.Sprintf("%v", Port))
 	listenerConfig := net.ListenConfig{}
 	listener, err := listenerConfig.Listen(ctx, "tcp", listenerAddress)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create listener on address %s: %w", listenerAddress, err)
+	}
+
+	// Working directories a killed process left behind hold the credentials of their providers.
+	// The bound listener keeps a second process from removing those of a running one.
+	if err := removeContents(cluster_builder.Output); err != nil {
+		listener.Close()
+		return nil, fmt.Errorf("failed to remove leftover working directories at %q: %w", cluster_builder.Output, err)
 	}
 
 	// The client is created with default options which include

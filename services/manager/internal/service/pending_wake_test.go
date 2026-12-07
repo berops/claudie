@@ -22,17 +22,18 @@ func TestWakeRunsThePendingWatcherBeforeItsTick(t *testing.T) {
 	}
 }
 
-func TestWakesInARowCollapseIntoOneMoreRun(t *testing.T) {
-	s, runs := watchWithoutTick(t)
+func TestWakesDuringARunCollapseIntoOneMoreRun(t *testing.T) {
+	s, runs, release := watchHeldRuns(t)
 	s.wakePending()
-	runsWithin(runs, 300*time.Millisecond)
+	<-runs
 
 	for range 5 {
 		s.wakePending()
 	}
+	close(release)
 
-	if got := runsWithin(runs, 300*time.Millisecond); got != 2 {
-		t.Fatalf("runs after 5 wakes in a row = %d, want 2: one at once, one for the wakes made during the minimum interval", got)
+	if got := runsWithin(runs, time.Second); got != 1 {
+		t.Fatalf("runs after 5 wakes made during a run = %d, want 1", got)
 	}
 }
 
@@ -53,6 +54,23 @@ func watchWithoutTick(t *testing.T) (*Service, <-chan struct{}) {
 	go runOnTickOrWake(s.done, s.wake, time.Hour, 50*time.Millisecond, func() { runs <- struct{}{} })
 	t.Cleanup(func() { close(s.done) })
 	return s, runs
+}
+
+// watchHeldRuns runs the Pending watcher loop with an hourly tick and returns the service, a
+// channel receiving a value as each run starts, and a channel whose closing lets runs finish.
+func watchHeldRuns(t *testing.T) (*Service, <-chan struct{}, chan<- struct{}) {
+	t.Helper()
+	s := &Service{done: make(chan struct{}), wake: make(chan struct{}, 1)}
+	runs, release := make(chan struct{}, 16), make(chan struct{})
+	go runOnTickOrWake(s.done, s.wake, time.Hour, 50*time.Millisecond, func() {
+		runs <- struct{}{}
+		select {
+		case <-release:
+		case <-s.done:
+		}
+	})
+	t.Cleanup(func() { close(s.done) })
+	return s, runs, release
 }
 
 // runsWithin returns how many runs happen within d.
