@@ -1,4 +1,5 @@
-- hosts: control
+# The joining nodes are not in the cluster yet, they only get their services restarted below.
+- hosts: control:!joining
   gather_facts: false
   become: true
   vars_files:
@@ -59,7 +60,7 @@
       when: item.rc == 0
       loop: "{{ service_status.results }}"
 
-- hosts: control
+- hosts: control:!joining
   gather_facts: false
   become: true
   tasks:

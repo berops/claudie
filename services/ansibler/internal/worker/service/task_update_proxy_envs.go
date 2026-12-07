@@ -21,6 +21,8 @@ const populateProxy = "../../ansible-playbooks/proxy/populate-proxy-envs.yml"
 
 type ProxyInventoryFileParameters struct {
 	K8sNodepools NodePools
+	// JoiningNodes are the nodes of K8sNodepools not in the cluster yet.
+	JoiningNodes NodePools
 	ClusterID    string
 	NoProxyList  string
 	HttpProxyUrl string
