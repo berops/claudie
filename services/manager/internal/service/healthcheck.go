@@ -45,7 +45,8 @@ type NodeDescription struct {
 	PublicIPv4 string
 	IsControl  bool
 
-	SSH clusters.NodeEndpoint
+	IsApiEndpoint bool
+	SSH           clusters.NodeEndpoint
 
 	// Could be omitted.
 	// If absent, can be interpreted as unknown state.
@@ -301,6 +302,7 @@ func HealthCheck(logger zerolog.Logger, state *spec.Clusters) HealthCheckStatus 
 					v.NodePool = np.Name
 					v.PublicIPv4 = n.Public
 					v.IsControl = np.IsControl
+					v.IsApiEndpoint = n.NodeType == spec.NodeType_apiEndpoint
 					v.SSH = clusters.NodeEndpoint{
 						Ip:       n.Public,
 						Port:     fmt.Sprint(nodepools.NodeSSHPort(np, n)),
@@ -349,7 +351,7 @@ func HealthCheck(logger zerolog.Logger, state *spec.Clusters) HealthCheckStatus 
 // shortcut: in-memory, a manager restart restarts the grace period.
 var sshUnreachableSince = map[string]map[string]time.Time{}
 
-// markSSHUnreachableNodes tracks the ready nodes that are unreachable via SSH. Dynamic worker nodes
+// markSSHUnreachableNodes tracks the ready nodes that are unreachable via SSH. Dynamic nodes
 // are marked as not ready, to be deleted with the other unhealthy nodes after [TimeForNodeDeletion].
 func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthCheckStatus) {
 	if hc.ApiEndpoint.Unreachable {
@@ -371,6 +373,7 @@ func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthC
 		return
 	}
 
+	quorum := controlQuorumWithout(hc.Cluster.Nodes, unreachable)
 	since := make(map[string]time.Time, len(unreachable))
 	for _, ep := range unreachable {
 		n := ready[ep]
@@ -378,14 +381,30 @@ func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthC
 		since[n.K8sName] = t
 
 		logger.Warn().Msgf("Kubernetes node %q is unreachable via SSH since %s", n.K8sName, t.Format(time.RFC3339))
-		if n.IsStatic || n.IsControl {
-			// Kept as they are, Claudie does not delete them on its own.
+		if n.IsStatic || n.IsApiEndpoint || (n.IsControl && !quorum) {
+			// Kept as they are, deleting them is up to the user or would break the control plane.
 			continue
 		}
 		n.Ready = false
 		n.LastTransitionTime = &metav1.Time{Time: t}
 	}
 	sshUnreachableSince[clusterID] = since
+}
+
+// controlQuorumWithout reports whether the control nodes form a quorum without the unreachable ones.
+// shortcut: control nodes that did not join the cluster are not counted, pass the current state if needed.
+func controlQuorumWithout(nodes map[string]*NodeDescription, unreachable []clusters.NodeEndpoint) bool {
+	var total, healthy int
+	for _, n := range nodes {
+		if !n.IsControl {
+			continue
+		}
+		total++
+		if n.Ready && !slices.Contains(unreachable, n.SSH) {
+			healthy++
+		}
+	}
+	return healthy*2 > total
 }
 
 // HealthChecks the Peers of the wireguard network of a random Node.
