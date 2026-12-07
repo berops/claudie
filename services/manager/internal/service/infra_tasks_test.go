@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -762,4 +763,86 @@ func TestTaskPublishedAfterAJoinCommittedRendersTheJoinedNodes(t *testing.T) {
 			t.Fatalf("state of the task of %s published after the join of work-2 = %v, want %v", key, got, want)
 		}
 	}
+}
+
+func TestBuildOfANewNodePoolPublishedAfterItJoinedBuildsIntoIt(t *testing.T) {
+	current := bufferState(withCount(bufferNodePool("work", "work-1")))
+	task := buildTask(current, current.K8S.ClusterInfo.Id(), withCount(bufferNodePool("fresh", "fresh-1", "fresh-2")), false, []*spec.Node{{Name: "fresh-2"}})
+	joined := bufferState(withCount(bufferNodePool("work", "work-1")), withCount(bufferNodePool("fresh", "fresh-1")))
+
+	if err := rebaseOnCurrent(task, joined); err != nil {
+		t.Fatalf("rebase the build of fresh-2: %v", err)
+	}
+
+	if got, want := builtInto(task), "existing fresh [fresh-2]"; got != want {
+		t.Fatalf("build of fresh-2 of new nodepool fresh, published after fresh joined, builds %q, want %q", got, want)
+	}
+	if got := nodePoolsNamed(t, task, "fresh"); got != 1 {
+		t.Fatalf("nodepools named fresh in the state of the build published after fresh joined = %d, want 1", got)
+	}
+}
+
+func TestBuildOfANewNodePoolPublishedBeforeItJoinedStaysNew(t *testing.T) {
+	current := bufferState(withCount(bufferNodePool("work", "work-1")))
+	task := buildTask(current, current.K8S.ClusterInfo.Id(), withCount(bufferNodePool("fresh", "fresh-1", "fresh-2")), false, []*spec.Node{{Name: "fresh-2"}})
+
+	if err := rebaseOnCurrent(task, current); err != nil {
+		t.Fatalf("rebase the build of fresh-2: %v", err)
+	}
+
+	if got, want := builtInto(task), "new fresh [fresh-2]"; got != want {
+		t.Fatalf("build of fresh-2 of new nodepool fresh, published before fresh joined, builds %q, want %q", got, want)
+	}
+}
+
+func TestBuildOfANewLoadBalancerNodePoolPublishedAfterItJoinedBuildsIntoIt(t *testing.T) {
+	current, cid := loadBalancerState(withCount(bufferNodePool("lbp", "lbp-1")))
+	task := buildTask(current, cid.Id, withCount(bufferNodePool("fresh", "fresh-1", "fresh-2")), false, []*spec.Node{{Name: "fresh-2"}})
+	joined, _ := loadBalancerState(withCount(bufferNodePool("lbp", "lbp-1")), withCount(bufferNodePool("fresh", "fresh-1")))
+
+	if err := rebaseOnCurrent(task, joined); err != nil {
+		t.Fatalf("rebase the build of fresh-2: %v", err)
+	}
+
+	if got, want := builtInto(task), "existing fresh [fresh-2]"; got != want {
+		t.Fatalf("build of fresh-2 of new loadbalancer nodepool fresh, published after fresh joined, builds %q, want %q", got, want)
+	}
+	if got := nodePoolsNamed(t, task, "fresh"); got != 1 {
+		t.Fatalf("nodepools named fresh in the state of the build published after fresh joined = %d, want 1", got)
+	}
+}
+
+// builtInto describes what the build task builds: whether into a new or an existing nodepool,
+// its name and the nodes.
+func builtInto(task *spec.Task) string {
+	k8s, lb := task.GetUpdate().GetTfAddK8SNodes(), task.GetUpdate().GetTfAddLoadBalancerNodes()
+	switch {
+	case k8s.GetNew() != nil:
+		return fmt.Sprintf("new %s %v", k8s.GetNew().GetNodepool().GetName(), nodepools.NodeNames(k8s.GetNew().GetNodepool().GetNodes()))
+	case k8s.GetExisting() != nil:
+		return fmt.Sprintf("existing %s %v", k8s.GetExisting().GetNodepool(), nodepools.NodeNames(k8s.GetExisting().GetNodes()))
+	case lb.GetNew() != nil:
+		return fmt.Sprintf("new %s %v", lb.GetNew().GetNodepool().GetName(), nodepools.NodeNames(lb.GetNew().GetNodepool().GetNodes()))
+	case lb.GetExisting() != nil:
+		return fmt.Sprintf("existing %s %v", lb.GetExisting().GetNodepool(), nodepools.NodeNames(lb.GetExisting().GetNodes()))
+	}
+	return "nothing"
+}
+
+// nodePoolsNamed returns how many nodepools of the state of the task, across its clusters, have the name.
+func nodePoolsNamed(t *testing.T, task *spec.Task, name string) int {
+	t.Helper()
+	state, err := task.MutableClusters()
+	if err != nil {
+		t.Fatalf("state of the task: %v", err)
+	}
+	var n int
+	for _, id := range clusterIDs(state) {
+		for _, np := range *clusterNodePools(state, id) {
+			if np.Name == name {
+				n++
+			}
+		}
+	}
+	return n
 }

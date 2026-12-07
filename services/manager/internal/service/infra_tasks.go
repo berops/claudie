@@ -429,6 +429,7 @@ func destroyTask(current *spec.Clusters, e *spec.InfraNodePool, whole bool) *spe
 
 // rebaseOnCurrent replaces the state of the task with the current state, keeping the nodepools
 // outside of it the task renders, as an InFlight task may have committed since it was scheduled.
+// A build of a new nodepool that joined since builds into the joined nodepool.
 func rebaseOnCurrent(task *spec.Task, current *spec.Clusters) error {
 	scheduled, err := task.MutableClusters()
 	if err != nil {
@@ -447,7 +448,25 @@ func rebaseOnCurrent(task *spec.Task, current *spec.Clusters) error {
 		}
 	}
 	task.ReplaceClusters(state)
+	buildIntoJoinedNodePool(task.GetUpdate(), current)
 	return nil
+}
+
+// buildIntoJoinedNodePool turns the build of a new nodepool of the update into a build of the
+// same nodes into the nodepool of that name the current state holds, if it does.
+func buildIntoJoinedNodePool(update *spec.Update, current *spec.Clusters) {
+	joined := func(clusterID, nodepool string) bool {
+		nps := clusterNodePools(current, clusterID)
+		return nps != nil && nodepools.FindByName(nodepool, *nps) != nil
+	}
+	k8sID := current.GetK8S().GetClusterInfo().Id()
+	if created := update.GetTfAddK8SNodes().GetNew().GetNodepool(); created != nil && joined(k8sID, created.Name) {
+		setAddedNodes(update, k8sID, created.Name, created.Nodes, nil)
+	}
+	handle := update.GetTfAddLoadBalancerNodes().GetHandle()
+	if created := update.GetTfAddLoadBalancerNodes().GetNew().GetNodepool(); created != nil && joined(handle, created.Name) {
+		setAddedNodes(update, handle, created.Name, created.Nodes, nil)
+	}
 }
 
 // buildTask returns the task building the passed in nodes of the desired nodepool of the cluster.
