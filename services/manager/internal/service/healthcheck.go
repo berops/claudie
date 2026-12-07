@@ -352,6 +352,11 @@ var sshUnreachableSince = map[string]map[string]time.Time{}
 // markSSHUnreachableNodes tracks the ready nodes that are unreachable via SSH. Dynamic worker nodes
 // are marked as not ready, to be deleted with the other unhealthy nodes after [TimeForNodeDeletion].
 func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthCheckStatus) {
+	if hc.ApiEndpoint.Unreachable {
+		// The nodes are unknown, keep what is tracked.
+		return
+	}
+
 	ready := make(map[clusters.NodeEndpoint]*NodeDescription)
 	for _, n := range hc.Cluster.Nodes {
 		if n.Ready && !n.SSH.Incomplete() {
@@ -363,7 +368,7 @@ func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthC
 	if len(unreachable)*2 > len(ready) {
 		// Most likely the manager itself has connectivity issues.
 		logger.Warn().Msgf("%d out of %d nodes are unreachable via SSH, ignoring", len(unreachable), len(ready))
-		unreachable = nil
+		return
 	}
 
 	since := make(map[string]time.Time, len(unreachable))
