@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/berops/claudie/internal/extemplates"
 	"github.com/berops/claudie/internal/fileutils"
@@ -15,6 +16,9 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport/http"
 )
+
+// downloads holds a lock per local clone, as tasks running concurrently download into the same one.
+var downloads sync.Map
 
 // Downloads the templates needed for the terraformer service into the specified directory.
 //
@@ -46,6 +50,11 @@ func Download(downloadInto string, provider *spec.Provider) error {
 		gitDirectory      = filepath.Join(downloadInto, u.Hostname(), u.Path, provider.Templates.CommitHash)
 		providerTemplates = strings.Trim(filepath.Join(provider.Templates.Paths.Terraformer, provider.CloudProviderName), string(filepath.Separator))
 	)
+
+	stored, _ := downloads.LoadOrStore(gitDirectory, new(sync.Mutex))
+	lock := stored.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
 
 	if fileutils.DirectoryExists(gitDirectory) {
 		existingMirror, err := git.PlainOpen(gitDirectory)

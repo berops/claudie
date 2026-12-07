@@ -58,6 +58,7 @@ func (s *Service) UpsertManifest(ctx context.Context, request *pb.UpsertManifest
 		if err := s.store.CreateConfig(ctx, &newConfig); err != nil {
 			return nil, status.Errorf(codes.Internal, "failed to create document for config %q: %v", newConfig.Name, err)
 		}
+		s.wakePending()
 
 		return &pb.UpsertManifestResponse{Name: newConfig.Name, Version: newConfig.Version}, nil
 	}
@@ -65,6 +66,8 @@ func (s *Service) UpsertManifest(ctx context.Context, request *pb.UpsertManifest
 	if !bytes.Equal(dbConfig.Manifest.Checksum, request.Manifest.Checksum) {
 		dbConfig.Manifest.Raw = request.Manifest.Raw
 		dbConfig.Manifest.Checksum = request.Manifest.Checksum
+		// Changed content was not applied yet, even if it matches the content applied last.
+		dbConfig.Manifest.LastAppliedChecksum = nil
 		dbConfig.K8SCtx.Name = request.GetK8SCtx().GetName()
 		dbConfig.K8SCtx.Namespace = request.GetK8SCtx().GetNamespace()
 	}
@@ -91,6 +94,7 @@ func (s *Service) UpsertManifest(ctx context.Context, request *pb.UpsertManifest
 	}
 
 	log.Info().Msgf("Config %q successfully saved", request.Name)
+	s.wakePending()
 
 	return &pb.UpsertManifestResponse{Name: dbConfig.Name, Version: dbConfig.Version}, nil
 }

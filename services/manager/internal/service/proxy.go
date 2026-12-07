@@ -22,8 +22,8 @@ const (
 // returns the proxy settings via a [spec.Proxy] and true if the proxy should be used
 // within that [spec.Clusters] state. Otherwise returns false.
 func UsesProxy(k8s *spec.K8Scluster) bool {
-	useProxy := k8s.InstallationProxy.Mode == ProxyDefaultMode && hasHetznerNode(k8s)
-	useProxy = useProxy || k8s.InstallationProxy.Mode == ProxyOnMode
+	useProxy := k8s.GetInstallationProxy().GetMode() == ProxyDefaultMode && hasHetznerNode(k8s)
+	useProxy = useProxy || k8s.GetInstallationProxy().GetMode() == ProxyOnMode
 	return useProxy
 }
 

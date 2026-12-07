@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/berops/claudie/proto/pb/spec"
@@ -502,6 +503,10 @@ func ConvertToGRPCClusterState(cluster *ClusterState) (*spec.ClusterState, error
 		out.Counters.LbNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
 	}
 
+	if out.WarmNodePoolBuffer, err = ConvertToGRPCWarmNodePoolBuffer(cluster.WarmNodePoolBuffer); err != nil {
+		return nil, err
+	}
+
 	return &out, nil
 }
 
@@ -537,5 +542,127 @@ func ConvertFromGRPCClusterState(cluster *spec.ClusterState) (*ClusterState, err
 		out.Counters.LbNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
 	}
 
+	if out.WarmNodePoolBuffer, err = ConvertFromGRPCWarmNodePoolBuffer(cluster.GetWarmNodePoolBuffer()); err != nil {
+		return nil, err
+	}
+
 	return &out, nil
+}
+
+// ConvertToGRPCWarmNodePoolBuffer converts the database representation of the warm nodepool
+// buffer to the grpc representation, keyed by [spec.WarmNodePoolBufferKey].
+func ConvertToGRPCWarmNodePoolBuffer(buffer []InfraNodePool) (map[string]*spec.InfraNodePool, error) {
+	out := make(map[string]*spec.InfraNodePool, len(buffer))
+	for _, e := range buffer {
+		entry := &spec.InfraNodePool{
+			ClusterId:   e.ClusterId,
+			Phase:       spec.InfraNodePool_Phase(spec.InfraNodePool_Phase_value[e.Phase]),
+			Building:    convertToGRPCNodes(e.Building),
+			Built:       convertToGRPCNodes(e.Built),
+			Leaving:     convertToGRPCNodes(e.Leaving),
+			Destroyable: convertToGRPCNodes(e.Destroyable),
+			Prepared:    e.Prepared,
+		}
+		if e.NodepoolSpec != nil {
+			entry.Nodepool = new(spec.NodePool)
+			if err := proto.Unmarshal(e.NodepoolSpec, entry.Nodepool); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal nodepool %q of warm nodepool buffer entry of cluster %q: %w", e.Nodepool, e.ClusterId, err)
+			}
+		}
+		if e.Task != nil {
+			entry.Task = &spec.InfraTask{
+				Id:          e.Task.Id,
+				Status:      spec.Workflow_Status(spec.Workflow_Status_value[e.Task.Status]),
+				Description: e.Task.Description,
+			}
+			if e.Task.Task != nil {
+				entry.Task.Task = new(spec.Task)
+				if err := proto.Unmarshal(e.Task.Task, entry.Task.Task); err != nil {
+					return nil, fmt.Errorf("failed to unmarshal task %q of warm nodepool buffer entry %q of cluster %q: %w", e.Task.Id, e.Nodepool, e.ClusterId, err)
+				}
+			}
+		}
+		out[spec.WarmNodePoolBufferKey(entry.ClusterId, entry.GetNodepool().GetName())] = entry
+	}
+	return out, nil
+}
+
+// ConvertFromGRPCWarmNodePoolBuffer deterministically converts the grpc representation of the
+// warm nodepool buffer to the database representation, ordered by the keys of the entries.
+func ConvertFromGRPCWarmNodePoolBuffer(buffer map[string]*spec.InfraNodePool) ([]InfraNodePool, error) {
+	marshaller := proto.MarshalOptions{Deterministic: true}
+	out := make([]InfraNodePool, 0, len(buffer))
+	for _, key := range slices.Sorted(maps.Keys(buffer)) {
+		e := buffer[key]
+		entry := InfraNodePool{
+			ClusterId:   e.GetClusterId(),
+			Nodepool:    e.GetNodepool().GetName(),
+			Phase:       e.GetPhase().String(),
+			Building:    convertFromGRPCNodes(e.GetBuilding()),
+			Built:       convertFromGRPCNodes(e.GetBuilt()),
+			Leaving:     convertFromGRPCNodes(e.GetLeaving()),
+			Destroyable: convertFromGRPCNodes(e.GetDestroyable()),
+			Prepared:    e.GetPrepared(),
+		}
+		if np := e.GetNodepool(); np != nil {
+			b, err := marshaller.Marshal(np)
+			if err != nil {
+				return nil, fmt.Errorf("failed to marshal nodepool of warm nodepool buffer entry %q: %w", key, err)
+			}
+			entry.NodepoolSpec = b
+		}
+		if t := e.GetTask(); t != nil {
+			entry.Task = &InfraTask{
+				Id:          t.GetId(),
+				Status:      t.GetStatus().String(),
+				Description: t.GetDescription(),
+			}
+			if task := t.GetTask(); task != nil {
+				b, err := marshaller.Marshal(task)
+				if err != nil {
+					return nil, fmt.Errorf("failed to marshal task of warm nodepool buffer entry %q: %w", key, err)
+				}
+				entry.Task.Task = b
+			}
+		}
+		out = append(out, entry)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+func convertToGRPCNodes(nodes []Node) []*spec.Node {
+	var out []*spec.Node
+	for _, n := range nodes {
+		out = append(out, &spec.Node{
+			Name:          n.Name,
+			Private:       n.Private,
+			Public:        n.Public,
+			NodeType:      spec.NodeType(spec.NodeType_value[n.NodeType]),
+			Username:      n.Username,
+			Status:        spec.NodeStatus(spec.NodeStatus_value[n.Status]),
+			SshPort:       n.SSHPort,
+			WireguardPort: n.WireguardPort,
+		})
+	}
+	return out
+}
+
+func convertFromGRPCNodes(nodes []*spec.Node) []Node {
+	var out []Node
+	for _, n := range nodes {
+		out = append(out, Node{
+			Name:          n.GetName(),
+			Private:       n.GetPrivate(),
+			Public:        n.GetPublic(),
+			NodeType:      n.GetNodeType().String(),
+			Username:      n.GetUsername(),
+			Status:        n.GetStatus().String(),
+			SSHPort:       n.GetSshPort(),
+			WireguardPort: n.GetWireguardPort(),
+		})
+	}
+	return out
 }

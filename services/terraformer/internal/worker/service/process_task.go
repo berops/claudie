@@ -113,6 +113,15 @@ passes:
 		case spec.StageTerraformer_API_PORT_ON_KUBERNETES:
 			logger.Info().Msg("Reconciling Api Port on kuberentes cluster")
 			reconcileApiPort(logger, work.InputManifestName, processlimit, tracker)
+		case spec.StageTerraformer_UPDATE_COMMON_INFRA:
+			logger.Info().Msg("Updating common infrastructure")
+			reconcileCommonInfrastructure(logger, work.InputManifestName, processlimit, tracker)
+		case spec.StageTerraformer_UPDATE_NODEPOOLS:
+			logger.Info().Msg("Updating nodepools infrastructure")
+			reconcileNodePoolsInfrastructure(logger, stores, work.InputManifestName, processlimit, tracker)
+		case spec.StageTerraformer_UPDATE_DNS:
+			logger.Info().Msg("Reconciling DNS records")
+			reconcileDns(logger, work.InputManifestName, processlimit, tracker)
 		default:
 			logger.Warn().Msg("Stage not recognized, skipping")
 			continue
@@ -154,4 +163,10 @@ passes:
 	}
 
 	return &result
+}
+
+// retainedNodePools returns the nodes and nodepools outside of the state of the cluster with
+// the passed in id that other tasks build or remove, which applying the cluster keeps rendered.
+func retainedNodePools(task *spec.Task, clusterID string) []*spec.NodePool {
+	return task.GetUpdate().GetRetainedNodes()[clusterID].GetNodepools()
 }

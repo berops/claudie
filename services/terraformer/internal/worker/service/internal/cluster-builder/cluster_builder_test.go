@@ -265,3 +265,19 @@ func Test_parseNodeOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestTasksOfTheSameClusterWorkInTheirOwnDirectories(t *testing.T) {
+	t.Chdir(t.TempDir())
+	first, second := ClusterBuilder{ClusterId: "sim-abcdefg"}, ClusterBuilder{ClusterId: "sim-abcdefg"}
+	if err := first.Init(zerolog.Nop(), nil); err != nil {
+		t.Fatalf("init of the first task: %v", err)
+	}
+	if err := second.Init(zerolog.Nop(), nil); err != nil {
+		t.Fatalf("init of the second task: %v", err)
+	}
+
+	first.Cleanup()
+	if _, err := os.Stat(second.inner.clusterDir); err != nil {
+		t.Fatalf("working directory of the second task after the first cleaned up: %v, want it kept", err)
+	}
+}

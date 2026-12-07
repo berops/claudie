@@ -74,12 +74,7 @@ func InstallNodeRequirements(
 		ClusterNetwork: network,
 	}
 
-	var flags string
-	if v := strings.TrimPrefix(strings.TrimSpace(version), "v"); v != "" {
-		flags = fmt.Sprintf("--extra-vars \"kubernetes_version=%s\"", v)
-	}
-
-	if err := installLonghornRequirements(&ni, flags, processLimit); err != nil {
+	if err := setUpNodes(&ni, nodeRequirementsPlayBook, kubernetesVersionFlags(version), processLimit); err != nil {
 		logger.Err(err).Msg("Failed to install node requirements")
 		tracker.Diagnostics.Push(err)
 		return
@@ -90,8 +85,16 @@ func InstallNodeRequirements(
 		Msg("Successfully installed node requirements")
 }
 
-// installLonghornRequirements installs pre-requisite tools for LongHorn and Kubernetes in all the nodes
-func installLonghornRequirements(nodepoolsInfo *NodepoolsInfo, flags string, processLimit *semaphore.Weighted) error {
+// kubernetesVersionFlags returns the ansible flags passing the kubernetes version to the playbooks.
+func kubernetesVersionFlags(version string) string {
+	if v := strings.TrimPrefix(strings.TrimSpace(version), "v"); v != "" {
+		return fmt.Sprintf("--extra-vars \"kubernetes_version=%s\"", v)
+	}
+	return ""
+}
+
+// setUpNodes runs the playbook setting up the nodes of the nodepools.
+func setUpNodes(nodepoolsInfo *NodepoolsInfo, playbook, flags string, processLimit *semaphore.Weighted) error {
 	clusterDirectory := filepath.Join(
 		BaseDirectory,
 		OutputDirectory,
@@ -130,15 +133,15 @@ func installLonghornRequirements(nodepoolsInfo *NodepoolsInfo, flags string, pro
 	}
 
 	ansible := utils.Ansible{
-		Playbook:          nodeRequirementsPlayBook,
+		Playbook:          playbook,
 		Inventory:         utils.InventoryFileName,
 		Directory:         clusterDirectory,
 		Flags:             flags,
 		SpawnProcessLimit: processLimit,
 	}
 
-	if err := ansible.RunAnsiblePlaybook(fmt.Sprintf("Node requirements - %s", nodepoolsInfo.ClusterID)); err != nil {
-		return fmt.Errorf("error while running ansible playbook at %s to install Longhorn requirements : %w", clusterDirectory, err)
+	if err := ansible.RunAnsiblePlaybook(fmt.Sprintf("%s - %s", filepath.Base(playbook), nodepoolsInfo.ClusterID)); err != nil {
+		return fmt.Errorf("error while running ansible playbook %s at %s : %w", playbook, clusterDirectory, err)
 	}
 
 	return nil

@@ -198,6 +198,115 @@ func (t *Terraform) Destroy() error {
 	return nil
 }
 
+// Plan creates an execution plan saved to planFile inside the [Terraform.Directory]
+// and returns the planned actions of each object, see [plannedActions].
+func (t *Terraform) Plan(planFile string) (map[string][]string, error) {
+	if err := t.SpawnProcessLimit.Acquire(context.Background(), 1); err != nil {
+		return nil, fmt.Errorf("failed to prepare tofu plan process: %w", err)
+	}
+	defer t.SpawnProcessLimit.Release(1)
+
+	if t.Parallelism <= 0 {
+		t.Parallelism = parallelism
+	}
+
+	args := []string{
+		"plan",
+		"-no-color",
+		"-input=false",
+		"-out=" + planFile,
+		fmt.Sprintf("--parallelism=%v", t.Parallelism),
+	}
+
+	//nolint
+	cmd := exec.Command("tofu", args...)
+	cmd.Dir = t.Directory
+	cmd.Stdout = t.Stdout
+	cmd.Stderr = t.Stderr
+
+	if err := cmd.Run(); err != nil {
+		command := fmt.Sprintf("tofu %s", strings.Join(args, " "))
+
+		log.Warn().Msgf("Error encountered while executing %s from %s: %v", cmd, t.Directory, err)
+
+		retryCmd := comm.Cmd{
+			Command: command,
+			Dir:     t.Directory,
+			Stdout:  cmd.Stdout,
+			Stderr:  cmd.Stderr,
+		}
+
+		if err := retryCmd.RetryCommand(maxTfCommandRetryCount); err != nil {
+			return nil, fmt.Errorf("failed to execute cmd: %s: %w", retryCmd.Command, err)
+		}
+	}
+
+	//nolint
+	show := exec.Command("tofu", "show", "-json", planFile)
+	show.Dir = t.Directory
+	out, err := show.Output()
+	if err != nil {
+		return nil, fmt.Errorf("failed to read plan %s: %w", planFile, err)
+	}
+
+	changes, err := plannedActions(out)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse plan %s: %w", planFile, err)
+	}
+	return changes, nil
+}
+
+// plannedActions returns the actions of each object the JSON plan changes, keyed by its resource
+// address, followed by the deposed key for a deposed object, which shares the address.
+func plannedActions(jsonPlan []byte) (map[string][]string, error) {
+	var plan struct {
+		ResourceChanges []struct {
+			Address string `json:"address"`
+			Deposed string `json:"deposed"`
+			Change  struct {
+				Actions []string `json:"actions"`
+			} `json:"change"`
+		} `json:"resource_changes"`
+	}
+	if err := json.Unmarshal(jsonPlan, &plan); err != nil {
+		return nil, err
+	}
+
+	changes := make(map[string][]string, len(plan.ResourceChanges))
+	for _, rc := range plan.ResourceChanges {
+		object := rc.Address
+		if rc.Deposed != "" {
+			object = fmt.Sprintf("%s (deposed %s)", rc.Address, rc.Deposed)
+		}
+		changes[object] = rc.Change.Actions
+	}
+	return changes, nil
+}
+
+// ApplyPlan applies a plan previously saved by [Terraform.Plan]. A saved plan
+// cannot be applied again after a partial failure, thus the command is not retried.
+func (t *Terraform) ApplyPlan(planFile string) error {
+	if err := t.SpawnProcessLimit.Acquire(context.Background(), 1); err != nil {
+		return fmt.Errorf("failed to prepare tofu apply process: %w", err)
+	}
+	defer t.SpawnProcessLimit.Release(1)
+
+	if t.Parallelism <= 0 {
+		t.Parallelism = parallelism
+	}
+
+	//nolint
+	cmd := exec.Command("tofu", "apply", "-no-color", "-input=false", fmt.Sprintf("--parallelism=%v", t.Parallelism), planFile)
+	cmd.Dir = t.Directory
+	cmd.Stdout = t.Stdout
+	cmd.Stderr = t.Stderr
+
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("failed to apply plan %s: %w", planFile, err)
+	}
+	return nil
+}
+
 func (t *Terraform) OutputString(resourceName string) (string, error) {
 	if err := t.SpawnProcessLimit.Acquire(context.Background(), 1); err != nil {
 		return "", fmt.Errorf("failed to prepare tofu output process: %w", err)

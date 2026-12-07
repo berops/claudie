@@ -13,6 +13,7 @@ import (
 
 	"github.com/berops/claudie/api/manifest"
 	"github.com/berops/claudie/internal/hash"
+	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/crypto/ssh"
@@ -118,23 +119,25 @@ func PopulateEnvoyAdminPorts(state *spec.Clusters) {
 	}
 }
 
-// Same as [PopulateDynamicNodes] but goes over all of the clusters in `c`.
-func PopulateDynamicNodesForClusters(c *spec.Clusters) {
-	k8sID := c.GetK8S().GetClusterInfo().Id()
-	for _, np := range c.GetK8S().GetClusterInfo().GetNodePools() {
+// Same as [PopulateDynamicNodes] but goes over all of the clusters in `c`, keeping the nodes
+// the buffer builds or built, dropping the drained nodes it has to destroy, and without reusing
+// the names of nodes it still has to destroy.
+func PopulateDynamicNodesForClusters(c *spec.Clusters, buffer map[string]*spec.InfraNodePool) {
+	populate := func(clusterID string, np *spec.NodePool) {
 		if np.GetDynamicNodePool() == nil {
-			continue
+			return
 		}
-		PopulateDynamicNodes(k8sID, np)
+		nodepools.DeleteNodes(np, nodepools.NodeNames(buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)].GetDestroyable()))
+		PopulateDynamicNodes(clusterID, np, reusableNodes(buffer, clusterID, np), heldNodeNames(buffer, clusterID, np.Name)...)
 	}
 
+	k8sID := c.GetK8S().GetClusterInfo().Id()
+	for _, np := range c.GetK8S().GetClusterInfo().GetNodePools() {
+		populate(k8sID, np)
+	}
 	for _, lb := range c.GetLoadBalancers().GetClusters() {
-		lbID := lb.ClusterInfo.Id()
 		for _, np := range lb.GetClusterInfo().GetNodePools() {
-			if np.GetDynamicNodePool() == nil {
-				continue
-			}
-			PopulateDynamicNodes(lbID, np)
+			populate(lb.ClusterInfo.Id(), np)
 		}
 	}
 }
@@ -142,13 +145,24 @@ func PopulateDynamicNodesForClusters(c *spec.Clusters) {
 // Based on the `len(nodepool.Nodes)` and the [spec.Dynamic_NodePool.Count]
 // generates missing Dynamic Node entries suchs that all nodes within that nodepool
 // will have unique names assigned to them. If the passed in `nodepool` is not dynamic
-// the function panics.
-func PopulateDynamicNodes(clusterID string, nodepool *spec.NodePool) {
+// the function panics. The reused nodes fill the nodepool first, and the reserved names are
+// not assigned to any new node. When no name is left, the count is lowered to the nodes the
+// nodepool has.
+func PopulateDynamicNodes(clusterID string, nodepool *spec.NodePool, reuse []*spec.Node, reserved ...string) {
 	dnp := nodepool.GetDynamicNodePool()
 
 	names := make(map[string]struct{}, dnp.Count)
 	for _, n := range nodepool.Nodes {
 		names[n.Name] = struct{}{}
+	}
+	for _, n := range reuse {
+		if _, ok := names[n.Name]; !ok && len(nodepool.Nodes) < int(dnp.Count) {
+			nodepool.Nodes = append(nodepool.Nodes, n)
+			names[n.Name] = struct{}{}
+		}
+	}
+	for _, n := range reserved {
+		names[n] = struct{}{}
 	}
 
 	typ := spec.NodeType_worker
@@ -158,6 +172,12 @@ func PopulateDynamicNodes(clusterID string, nodepool *spec.NodePool) {
 
 	nodepoolID := fmt.Sprintf("%s-%s", clusterID, nodepool.Name)
 	for len(nodepool.Nodes) < int(dnp.Count) {
+		if len(names) >= math.MaxUint8 {
+			// The reserved names are freed once the buffer destroys their nodes.
+			log.Info().Str("cluster", clusterID).Msgf("nodepool %q waits for %v node names the buffer still holds", nodepool.Name, int(dnp.Count)-len(nodepool.Nodes))
+			dnp.Count = int32(len(nodepool.Nodes))
+			break
+		}
 		next := uniqueNodeName(nodepoolID, names)
 		nodepool.Nodes = append(nodepool.Nodes, &spec.Node{
 			Name:     next,

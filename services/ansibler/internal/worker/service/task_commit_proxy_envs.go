@@ -48,21 +48,10 @@ func CommitProxyEnvs(
 	// state, if any.
 	nps := slices.Clone(state.K8S.ClusterInfo.NodePools)
 
-	if add := update.Update.GetAddedK8SNodes(); add != nil {
-		// On addition, only commit on the existing, established nodes
-		// as the new ones are not in the cluster yet.
-
-		if i := nodepools.IndexByName(add.Nodepool, nps); i >= 0 {
-			np := DefaultNodePoolToExistingInfrastructureOnly(nps[i], add.Nodes)
-
-			// The original nodepool won't be needed in this function, thus simply replace
-			// it at the index of the cloned slice.
-			nps[i] = np
-		} else {
-			logger.
-				Warn().
-				Msgf("Processing update for adding nodes to k8s cluster but the nodepool was not found, ignoring")
-		}
+	// On addition, the joining nodes only get their services restarted, as they are not in the cluster yet.
+	var joining []*spec.NodePool
+	if np := DefaultKubernetesToNewNodesIfPossible(update); np != nil {
+		joining = append(joining, np)
 	}
 
 	// This task may be called during the deletion of unreachable nodes
@@ -75,7 +64,7 @@ func CommitProxyEnvs(
 		)
 	}
 
-	if err := commitProxyEnvs(clusterId, nps, processLimit); err != nil {
+	if err := commitProxyEnvs(clusterId, nps, joining, processLimit); err != nil {
 		logger.Err(err).Msg("Failed to commit proxy envs")
 		tracker.Diagnostics.Push(err)
 		return
@@ -97,8 +86,9 @@ func CommitProxyEnvs(
 }
 
 // commitProxyEnvs updates NO_PROXY and no_proxy envs across k8s services on nodes and restarts necessary
-// services so that the changes will be propagated to them.
-func commitProxyEnvs(clusterId string, nps []*spec.NodePool, processLimit *semaphore.Weighted) error {
+// services so that the changes will be propagated to them. The joining nodes of the nodepools only
+// get their services restarted.
+func commitProxyEnvs(clusterId string, nps, joining []*spec.NodePool, processLimit *semaphore.Weighted) error {
 	// This is the directory where files (Ansible inventory files, SSH keys etc.) will be generated.
 	clusterDirectory := filepath.Join(
 		BaseDirectory,
@@ -131,6 +121,10 @@ func commitProxyEnvs(clusterId string, nps []*spec.NodePool, processLimit *semap
 			K8sNodepools: NodePools{
 				Dynamic: nodepools.Dynamic(nps),
 				Static:  nodepools.Static(nps),
+			},
+			JoiningNodes: NodePools{
+				Dynamic: nodepools.Dynamic(joining),
+				Static:  nodepools.Static(joining),
 			},
 			ClusterID: clusterId,
 		},

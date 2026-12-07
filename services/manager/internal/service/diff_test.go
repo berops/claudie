@@ -645,3 +645,49 @@ func findCommonStaticNodes(left, right *spec.ClusterInfo) map[string][]string {
 
 	return result
 }
+
+func TestRollbackDiffMovesTheApiEndpointToTheCommittedOne(t *testing.T) {
+	k8s := spectesting.GenerateFakeK8SCluster(false)
+	k8s.InstallationProxy = &spec.InstallationProxy{Mode: ProxyOffMode}
+	base := &spec.Clusters{
+		K8S:           k8s,
+		LoadBalancers: &spec.LoadBalancers{Clusters: []*spec.LBcluster{spectesting.GenerateFakeLBCluster(true, k8s.ClusterInfo)}},
+	}
+	withApiRole := func(used bool) *spec.Clusters {
+		state := proto.Clone(base).(*spec.Clusters)
+		state.LoadBalancers.Clusters[0].UsedApiEndpoint = used
+		return state
+	}
+	for _, tc := range []struct {
+		name                string
+		inFlight, committed *spec.Clusters
+		want                spec.ApiEndpointChangeState
+	}{
+		{name: "detached loadbalancer keeping the api role", inFlight: withApiRole(false), committed: withApiRole(false), want: spec.ApiEndpointChangeState_NoChange},
+		{name: "failed detaching", inFlight: withApiRole(false), committed: withApiRole(true), want: spec.ApiEndpointChangeState_AttachingLoadBalancer},
+		{name: "failed attaching", inFlight: withApiRole(true), committed: withApiRole(false), want: spec.ApiEndpointChangeState_DetachingLoadBalancer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := rollbackDiff(tc.inFlight, tc.committed).LoadBalancers.ApiEndpoint.State; got != tc.want {
+				t.Fatalf("api endpoint change rolling back to the committed state = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadBalancersDiffSeesRemovedStaticNodes(t *testing.T) {
+	k8s := spectesting.GenerateFakeK8SCluster(false)
+	lb := spectesting.GenerateFakeLBCluster(false, k8s.ClusterInfo)
+	lb.ClusterInfo.NodePools = append(lb.ClusterInfo.NodePools, &spec.NodePool{
+		Name:  "metal",
+		Type:  &spec.NodePool_StaticNodePool{StaticNodePool: &spec.StaticNodePool{}},
+		Nodes: []*spec.Node{{Name: "metal-01", Public: "203.0.113.10"}},
+	})
+	desired := proto.Clone(lb).(*spec.LBcluster)
+	desired.ClusterInfo.NodePools = desired.ClusterInfo.NodePools[:len(desired.ClusterInfo.NodePools)-1]
+
+	diff := LoadBalancersDiff(&spec.LoadBalancers{Clusters: []*spec.LBcluster{lb}}, &spec.LoadBalancers{Clusters: []*spec.LBcluster{desired}})
+	if got := diff.Modified[lb.ClusterInfo.Id()].Static.Deleted; !slices.Equal(got["metal"], []string{"metal-01"}) {
+		t.Fatalf("static nodes removed from the loadbalancer = %v, want map[metal:[metal-01]]", got)
+	}
+}

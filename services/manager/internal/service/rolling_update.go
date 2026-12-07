@@ -85,7 +85,7 @@ func CreateNodePoolForRollingUpdate(
 	inner.Provider.Templates = proto.Clone(newTemplates).(*spec.TemplateRepository)
 
 	// 5. Generate Nodes.
-	PopulateDynamicNodes(clusterId, newNodePool)
+	PopulateDynamicNodes(clusterId, newNodePool, nil)
 
 	// NOTE: any additional steps will need to be mirrored here if any are added in the [createDesiredState] function.
 

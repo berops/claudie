@@ -2,11 +2,13 @@ package service
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/berops/claudie/api/manifest"
 	"github.com/berops/claudie/internal/clusters"
+	"github.com/berops/claudie/internal/commoninfra"
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/google/uuid"
@@ -30,6 +32,7 @@ type LoadBalancersReconciliate struct {
 	Proxy   *ProxyDiffResult
 	Current *spec.Clusters
 	Desired *spec.Clusters
+	Buffer  map[string]*spec.InfraNodePool
 }
 
 // PreKubernetesDiff returns load balancer changes that can be done/executed before
@@ -101,9 +104,13 @@ func PreKubernetesDiff(r LoadBalancersReconciliate) *spec.TaskEvent {
 		if len(modified.Dynamic.Added) > 0 || len(modified.Dynamic.PartiallyAdded) > 0 {
 			opts := LoadBalancerNodePoolsOptions{
 				UseProxy: r.Proxy.CurrentUsed,
-				IsStatic: false,
+				Built:    true,
 			}
-			return ScheduleAdditionLoadBalancerNodePools(r.Current, r.Desired, cid, did, &modified.Dynamic, opts)
+			if next := ScheduleJoinsInLoadBalancerNodePools(r.Current, r.Desired, cid, did, &modified.Dynamic, r.Buffer, opts); next != nil {
+				return next
+			}
+			// Changes to the nodepools of the loadbalancer wait until the buffer built and they joined the missing nodes.
+			continue
 		}
 
 		if len(modified.Static.Added) > 0 || len(modified.Static.PartiallyAdded) > 0 {
@@ -114,53 +121,22 @@ func PreKubernetesDiff(r LoadBalancersReconciliate) *spec.TaskEvent {
 			return ScheduleAdditionLoadBalancerNodePools(r.Current, r.Desired, cid, did, &modified.Static, opts)
 		}
 
-		if len(modified.Dynamic.Deleted) > 0 || len(modified.Dynamic.PartiallyDeleted) > 0 {
-			opts := LoadBalancerNodePoolsOptions{
-				UseProxy: r.Proxy.CurrentUsed,
-				IsStatic: false,
+		deletion := LoadBalancerNodePoolsOptions{UseProxy: r.Proxy.CurrentUsed}
+		for _, deleted := range []*NodePoolsDiffResult{&modified.Dynamic, &modified.Static} {
+			if len(deleted.Deleted) > 0 || len(deleted.PartiallyDeleted) > 0 {
+				return ScheduleDeletionLoadBalancerNodePools(r.Current, cid, deleted, deletion)
 			}
-			return ScheduleDeletionLoadBalancerNodePools(r.Current, cid, &modified.Dynamic, opts)
 		}
 
-		if len(modified.Static.Deleted) > 0 || len(modified.Static.PartiallyDeleted) > 0 {
-			opts := LoadBalancerNodePoolsOptions{
-				UseProxy: r.Proxy.CurrentUsed,
-				IsStatic: true,
-			}
-			return ScheduleDeletionLoadBalancerNodePools(r.Current, cid, &modified.Static, opts)
-		}
-
-		if len(modified.PendingDynamicDeletions) > 0 {
-			opts := LoadBalancerNodePoolsOptions{
-				UseProxy: r.Proxy.CurrentUsed,
-				IsStatic: false,
-			}
-
+		for _, pending := range []PendingDeletionsViewType{modified.PendingDynamicDeletions, modified.PendingStaticDeletions} {
 			// Only schedule one node deletion at a time.
-			for np, nodes := range modified.PendingDynamicDeletions {
+			for np, nodes := range pending {
 				diff := NodePoolsDiffResult{
 					PartiallyDeleted: NodePoolsViewType{
 						np: []string{nodes[0]},
 					},
 				}
-				return ScheduleDeletionLoadBalancerNodePools(r.Current, cid, &diff, opts)
-			}
-		}
-
-		if len(modified.PendingStaticDeletions) > 0 {
-			opts := LoadBalancerNodePoolsOptions{
-				UseProxy: r.Proxy.CurrentUsed,
-				IsStatic: true,
-			}
-
-			// Only schedule on node deletion at a time.
-			for np, nodes := range modified.PendingStaticDeletions {
-				diff := NodePoolsDiffResult{
-					PartiallyDeleted: NodePoolsViewType{
-						np: []string{nodes[0]},
-					},
-				}
-				return ScheduleDeletionLoadBalancerNodePools(r.Current, cid, &diff, opts)
+				return ScheduleDeletionLoadBalancerNodePools(r.Current, cid, &diff, deletion)
 			}
 		}
 	}
@@ -170,7 +146,7 @@ func PreKubernetesDiff(r LoadBalancersReconciliate) *spec.TaskEvent {
 
 // PostKubernetesDiff returns load balancer changes can be done/executed after handling
 // addition/modification changes to the kubernetes clusters. Assumes that both the current
-// and desired [spec.Clusters] were not modified since the [HealthCheckStatue] and [LoadBalancersDiffResult]
+// and desired [spec.Clusters] were not modified since the [LoadBalancersDiffResult]
 // was computed, and that all of the Cached Indices within the [LoadBalancersDiffResult]
 // are not invalidated. This function does not modify the input in any way and also the
 // returned [spec.TaskEvent] does not hold or share any memory to related to the input.
@@ -226,13 +202,8 @@ func PostKubernetesDiff(r LoadBalancersReconciliate) *spec.TaskEvent {
 
 	// Deletion need to follow after addition/modifications.
 	for _, lb := range r.Diff.Deleted {
-		return ScheduleDeleteLoadBalancer(r.Proxy.CurrentUsed, r.Current, lb)
-	}
-
-	if ep := clusters.FindLoadBalancerApiServerEndpoint(r.Current.LoadBalancers.Clusters); ep != nil {
-		if r.Hc.Cluster.ControlNodesHave6443 {
-			return ScheduleControlNodesPort6443(r.Current, false)
-		}
+		// Deleting the loadbalancer also destroys the infrastructure of its nodepools outside of the current state.
+		return ScheduleDeleteLoadBalancer(r.Proxy.CurrentUsed, withOutsideNodePools(r.Current, r.Buffer), lb)
 	}
 
 	return nil
@@ -276,13 +247,11 @@ func LoadBalancersLowPriority(r LoadBalancersReconciliate) *spec.TaskEvent {
 		}
 
 		for np, tpl := range modified.RollingUpdate {
-			opts := LoadBalancerNodePoolsOptions{
-				UseProxy: r.Proxy.CurrentUsed,
-				IsStatic: false,
-			}
+			opts := LoadBalancerNodePoolsOptions{UseProxy: r.Proxy.CurrentUsed}
 
 			return ScheduleRollingUpdateLoadBalancer(
 				r.Current,
+				r.Buffer,
 				cid,
 				np,
 				tpl,
@@ -298,9 +267,61 @@ type LoadBalancerNodePoolsOptions struct {
 	UseProxy    bool
 	IsStatic    bool
 	Unreachable *spec.Unreachable
+
+	// Built joins nodes the buffer built, which need no infrastructure to be built.
+	Built bool
+}
+
+// loadBalancerDnsStage returns the stage pointing the DNS of the loadbalancer to its nodes.
+func loadBalancerDnsStage(about string) *spec.Stage {
+	return &spec.Stage{
+		StageKind: &spec.Stage_Terraformer{
+			Terraformer: &spec.StageTerraformer{
+				Description: &spec.StageDescription{
+					About:      "Reconciling DNS of the load balancer",
+					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+				},
+				SubPasses: []*spec.StageTerraformer_SubPass{
+					{
+						Kind: spec.StageTerraformer_UPDATE_DNS,
+						Description: &spec.StageDescription{
+							About:      about,
+							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+// loadBalancerScrapeConfigStage returns the stage reconciling the scrape config of the loadbalancers.
+func loadBalancerScrapeConfigStage() *spec.Stage {
+	return &spec.Stage{
+		StageKind: &spec.Stage_Kuber{
+			Kuber: &spec.StageKuber{
+				Description: &spec.StageDescription{
+					About:      "Configuring kubernetes cluster",
+					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+				},
+				SubPasses: []*spec.StageKuber_SubPass{
+					{
+						Kind: spec.StageKuber_STORE_LB_SCRAPE_CONFIG,
+						Description: &spec.StageDescription{
+							About: "Reconciling scrape config",
+							// Failing to reconcile scrape config is not a fatal error.
+							ErrorLevel: spec.ErrorLevel_ERROR_WARN,
+						},
+					},
+				},
+			},
+		},
+	}
 }
 
 // Schedules a task that will remove nodes/nodepools from the current state of the loadbalancer.
+// The removed nodes are taken out of the DNS of the loadbalancer, the infrastructure of dynamic
+// nodes is destroyed by the buffer once the task commits.
 //
 // The returned [spec.TaskEvent] does not point to or share any memory with the two passed in states.
 func ScheduleDeletionLoadBalancerNodePools(
@@ -309,43 +330,11 @@ func ScheduleDeletionLoadBalancerNodePools(
 	diff *NodePoolsDiffResult,
 	opts LoadBalancerNodePoolsOptions,
 ) *spec.TaskEvent {
-	pipeline := []*spec.Stage{}
+	pipeline := []*spec.Stage{loadBalancerDnsStage("Removing the deleted nodes from the DNS")}
 
-	if !opts.IsStatic {
-		pipeline = append(pipeline, &spec.Stage{
-			StageKind: &spec.Stage_Terraformer{
-				Terraformer: &spec.StageTerraformer{
-					Description: &spec.StageDescription{
-						About:      "Reconciling infrastructure for the load balancer",
-						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-					},
-					SubPasses: []*spec.StageTerraformer_SubPass{
-						{
-							Kind: spec.StageTerraformer_UPDATE_INFRASTRUCTURE,
-							Description: &spec.StageDescription{
-								About:      "Remvoing firewalls and nodes",
-								ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-							},
-						},
-					},
-				},
-			},
-		})
-	}
-
-	// For deletion, the Ansible stage does not need to be executed
-	// as there is no need to refresh/reconcile the modified loadbalancer
-	// as the deletion deletes the infrastructure and leaves the remaining
-	// infrastructure unchanged. Does not affect the roles or the target pools
-	// of the loadbalancers in any way.
-	//
-	// The healthcheck within the reconciliation loop will trigger a refresh
-	// of the VPN.
-	//
-	// Unless the proxy is in use, in which case the task needs to also
-	// update proxy environment variables after deletion, in which case
-	// the task will also bundle the update of the VPN as there is a call
-	// to be made to the Ansibler stage.
+	// The healthcheck within the reconciliation loop will trigger a refresh of
+	// the VPN, unless the proxy is in use, in which case the task also updates
+	// the proxy environment variables, bundling the update of the VPN.
 	if opts.UseProxy {
 		pipeline = append(pipeline, &spec.Stage{
 			StageKind: &spec.Stage_Ansibler{
@@ -381,163 +370,148 @@ func ScheduleDeletionLoadBalancerNodePools(
 			},
 		})
 	}
-
-	pipeline = append(pipeline, &spec.Stage{
-		StageKind: &spec.Stage_Kuber{
-			Kuber: &spec.StageKuber{
-				Description: &spec.StageDescription{
-					About:      "Configuring kubernetes cluster",
-					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-				},
-				SubPasses: []*spec.StageKuber_SubPass{
-					{
-						Kind: spec.StageKuber_STORE_LB_SCRAPE_CONFIG,
-						Description: &spec.StageDescription{
-							About: "Reconciling scrape config",
-							// Failing to reconcile scrape config is not a fatal error.
-							ErrorLevel: spec.ErrorLevel_ERROR_WARN,
-						},
-					},
-				},
-			},
-		},
-	})
+	pipeline = append(pipeline, loadBalancerScrapeConfigStage())
 
 	inFlight := proto.Clone(current).(*spec.Clusters)
-
-	for np, nodes := range diff.PartiallyDeleted {
-		update := spec.Task_Update{
-			Update: &spec.Update{
-				State: &spec.Update_State{
-					K8S:           inFlight.K8S,
-					LoadBalancers: inFlight.LoadBalancers.Clusters,
-				},
-				Delta: &spec.Update_None_{},
-			},
-		}
-
-		if opts.IsStatic {
-			// if the nodes to be deleted are static nodes
-			// remove them directly from the 'inFlight' state
-			// as there is no mechanism within claudie that
-			// explicitly removes the static nodes for loadbalanacers
-			//
-			// With kubernetes nodes the deletion is handled by the
-			// kuber service which removes the node, but there isn't
-			// such thing for loadbalancers.
-			idx := clusters.IndexLoadbalancerById(cid.Id, inFlight.LoadBalancers.Clusters)
-			if idx >= 0 {
-				lb := inFlight.LoadBalancers.Clusters[idx]
-				affectedNodePool := nodepools.FindByName(np, lb.ClusterInfo.NodePools)
-				affectedNodes := nodepools.CloneTargetNodes(affectedNodePool, nodes)
-				staticNodeKeys := make(map[string]string)
-
-				if stt := affectedNodePool.GetStaticNodePool(); stt != nil {
-					for _, n := range affectedNodes {
-						key := n.Public
-						staticNodeKeys[key] = stt.NodeKeys[key]
-					}
-				}
-
-				nodepools.DeleteNodes(affectedNodePool, nodes)
-
-				update.Update.Delta = &spec.Update_DeletedLoadBalancerNodes_{
-					DeletedLoadBalancerNodes: &spec.Update_DeletedLoadBalancerNodes{
-						Unreachable: opts.Unreachable,
-						Handle:      cid.Id,
-						Kind: &spec.Update_DeletedLoadBalancerNodes_Partial_{
-							Partial: &spec.Update_DeletedLoadBalancerNodes_Partial{
-								Nodepool:       np,
-								Nodes:          affectedNodes,
-								StaticNodeKeys: staticNodeKeys,
-							},
-						},
-					},
-				}
-			}
-		} else {
-			update.Update.Delta = &spec.Update_TfDeleteLoadBalancerNodes{
-				TfDeleteLoadBalancerNodes: &spec.Update_TerraformerDeleteLoadBalancerNodes{
-					Unreachable:  opts.Unreachable,
-					Handle:       cid.Id,
-					WithNodePool: false,
-					Nodepool:     np,
-					Nodes:        nodes,
-				},
-			}
-		}
-
+	lb := inFlight.LoadBalancers.Clusters[cid.Index]
+	del := &spec.Update_DeletedLoadBalancerNodes{Unreachable: opts.Unreachable, Handle: cid.Id}
+	task := func(description string) *spec.TaskEvent {
 		return &spec.TaskEvent{
 			Id:        uuid.New().String(),
 			Timestamp: timestamppb.New(time.Now().UTC()),
 			Event:     spec.Event_UPDATE,
-			Task: &spec.Task{
-				Do: &update,
-			},
-			Description: fmt.Sprintf("Deleting %v nodes from nodepool %q of load balancer %q", len(nodes), np, cid.Id),
+			Task: &spec.Task{Do: &spec.Task_Update{Update: &spec.Update{
+				State: &spec.Update_State{K8S: inFlight.K8S, LoadBalancers: inFlight.LoadBalancers.Clusters},
+				Delta: &spec.Update_DeletedLoadBalancerNodes_{DeletedLoadBalancerNodes: del},
+			}}},
+			Description: description,
 			Pipeline:    pipeline,
 		}
 	}
 
-	for np, nodes := range diff.Deleted {
-		update := spec.Task_Update{
-			Update: &spec.Update{
-				State: &spec.Update_State{
-					K8S:           inFlight.K8S,
-					LoadBalancers: inFlight.LoadBalancers.Clusters,
-				},
-				Delta: &spec.Update_None_{},
-			},
-		}
-
-		if opts.IsStatic {
-			// Same reason as with partiall deletions.
-			idx := clusters.IndexLoadbalancerById(cid.Id, inFlight.LoadBalancers.Clusters)
-			if idx >= 0 {
-				lb := inFlight.LoadBalancers.Clusters[idx]
-				affectedNodePool := nodepools.FindByName(cid.Id, lb.ClusterInfo.NodePools)
-				lb.ClusterInfo.NodePools = nodepools.DeleteByName(lb.ClusterInfo.NodePools, np)
-
-				update.Update.Delta = &spec.Update_DeletedLoadBalancerNodes_{
-					DeletedLoadBalancerNodes: &spec.Update_DeletedLoadBalancerNodes{
-						Unreachable: opts.Unreachable,
-						Handle:      cid.Id,
-						Kind: &spec.Update_DeletedLoadBalancerNodes_Whole{
-							Whole: &spec.Update_DeletedLoadBalancerNodes_WholeNodePool{
-								Nodepool: affectedNodePool,
-							},
-						},
-					},
-				}
-			}
-		} else {
-			update.Update.Delta = &spec.Update_TfDeleteLoadBalancerNodes{
-				TfDeleteLoadBalancerNodes: &spec.Update_TerraformerDeleteLoadBalancerNodes{
-					Unreachable:  opts.Unreachable,
-					Handle:       cid.Id,
-					WithNodePool: true,
-					Nodepool:     np,
-					Nodes:        nodes,
-				},
+	for np, nodes := range diff.PartiallyDeleted {
+		affected := nodepools.FindByName(np, lb.ClusterInfo.NodePools)
+		removed := nodepools.CloneTargetNodes(affected, nodes)
+		keys := make(map[string]string)
+		if stt := affected.GetStaticNodePool(); stt != nil {
+			for _, n := range removed {
+				keys[n.Public] = stt.NodeKeys[n.Public]
 			}
 		}
+		nodepools.DeleteNodes(affected, nodes)
 
-		return &spec.TaskEvent{
-			Id:        uuid.New().String(),
-			Timestamp: timestamppb.New(time.Now().UTC()),
-			Event:     spec.Event_UPDATE,
-			Task: &spec.Task{
-				Do: &update,
-			},
-			Description: fmt.Sprintf("Deleting nodepool %q from load balancer %q", np, cid.Id),
-			Pipeline:    pipeline,
-		}
+		del.Kind = &spec.Update_DeletedLoadBalancerNodes_Partial_{Partial: &spec.Update_DeletedLoadBalancerNodes_Partial{
+			Nodepool:       np,
+			Nodes:          removed,
+			StaticNodeKeys: keys,
+		}}
+		return task(fmt.Sprintf("Deleting %v nodes from nodepool %q of load balancer %q", len(nodes), np, cid.Id))
+	}
+
+	for np := range diff.Deleted {
+		removed := nodepools.FindByName(np, lb.ClusterInfo.NodePools)
+		lb.ClusterInfo.NodePools = nodepools.DeleteByName(lb.ClusterInfo.NodePools, np)
+
+		del.Kind = &spec.Update_DeletedLoadBalancerNodes_Whole{Whole: &spec.Update_DeletedLoadBalancerNodes_WholeNodePool{
+			Nodepool: removed,
+		}}
+		return task(fmt.Sprintf("Deleting nodepool %q from load balancer %q", np, cid.Id))
 	}
 
 	return nil
 }
 
+// ScheduleJoinsInLoadBalancerNodePools schedules joining the nodes the buffer built for the
+// nodepools of the loadbalancer the diff adds, or adding a new nodepool without nodes whose
+// common infrastructure exists. Without any, the first new nodepool whose common
+// infrastructure does not exist yet is registered, so that the buffer can build its nodes.
+func ScheduleJoinsInLoadBalancerNodePools(
+	current, desired *spec.Clusters,
+	cid, did LoadBalancerIdentifier,
+	diff *NodePoolsDiffResult,
+	buffer map[string]*spec.InfraNodePool,
+	opts LoadBalancerNodePoolsOptions,
+) *spec.TaskEvent {
+	desiredNodePools := desired.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools
+	names := slices.Sorted(maps.Keys(diff.Added))
+	names = append(names, slices.Sorted(maps.Keys(diff.PartiallyAdded))...)
+
+	for _, np := range names {
+		src := nodepools.FindByName(np, desiredNodePools)
+		added, isNew := diff.Added[np]
+		if !isNew {
+			added = diff.PartiallyAdded[np]
+		}
+		built := nodepools.BuiltNodeNames(src, added)
+		empty := isNew && len(src.GetNodes()) == 0 && hasCommonInfra(buffer, current, cid.Id, src) && !heldForTeardown(buffer, cid.Id, src)
+		if len(built) == 0 && !empty {
+			continue
+		}
+
+		joining := proto.Clone(desired).(*spec.Clusters)
+		sub := NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{np: built}}
+		if isNew {
+			nodepools.KeepNodes(nodepools.FindByName(np, joining.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools), built)
+			sub = NodePoolsDiffResult{Added: NodePoolsViewType{np: built}}
+		}
+		return ScheduleAdditionLoadBalancerNodePools(current, joining, cid, did, &sub, opts)
+	}
+
+	for _, np := range names {
+		src := nodepools.FindByName(np, desiredNodePools)
+		if _, isNew := diff.Added[np]; !isNew || src.GetDynamicNodePool() == nil {
+			continue
+		}
+		if hasCommonInfra(buffer, current, cid.Id, src) || heldForTeardown(buffer, cid.Id, src) {
+			continue
+		}
+		return ScheduleRegisterLoadBalancerNodePool(current, cid.Id, src)
+	}
+	return nil
+}
+
+// ScheduleRegisterLoadBalancerNodePool schedules building the common infrastructure the new
+// nodepool of the loadbalancer needs, before the buffer builds its nodes.
+func ScheduleRegisterLoadBalancerNodePool(current *spec.Clusters, handle string, np *spec.NodePool) *spec.TaskEvent {
+	inFlight := proto.Clone(current).(*spec.Clusters)
+	registered := proto.Clone(np).(*spec.NodePool)
+	registered.Nodes = nil
+
+	return &spec.TaskEvent{
+		Id:        uuid.New().String(),
+		Timestamp: timestamppb.New(time.Now().UTC()),
+		Event:     spec.Event_UPDATE,
+		Task: &spec.Task{Do: &spec.Task_Update{Update: &spec.Update{
+			State: &spec.Update_State{K8S: inFlight.K8S, LoadBalancers: inFlight.LoadBalancers.Clusters},
+			Delta: &spec.Update_TfAddLoadBalancerNodes{TfAddLoadBalancerNodes: &spec.Update_TerraformerAddLoadBalancerNodes{
+				Handle: handle,
+				Kind:   &spec.Update_TerraformerAddLoadBalancerNodes_New_{New: &spec.Update_TerraformerAddLoadBalancerNodes_New{Nodepool: registered}},
+			}},
+		}}},
+		Description: fmt.Sprintf("Building common infrastructure for nodepool %s of load balancer %s", np.Name, handle),
+		Pipeline: []*spec.Stage{{
+			StageKind: &spec.Stage_Terraformer{
+				Terraformer: &spec.StageTerraformer{
+					Description: &spec.StageDescription{
+						About:      "Reconciling infrastructure for the load balancer",
+						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+					},
+					SubPasses: []*spec.StageTerraformer_SubPass{{
+						Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
+						Description: &spec.StageDescription{
+							About:      "Reconciling common infrastructure for the new nodepool",
+							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+						},
+					}},
+				},
+			},
+		}},
+	}
+}
+
 // Schedules a task that will add new nodes/nodepools into the current state of the loadbalancer.
+// The DNS of the loadbalancer points to the new nodes once envoy runs on them. Nodes added into
+// existing nodepools need no infrastructure built: they are static or built by the buffer.
 //
 // The returned [spec.TaskEvent] does not point to or share any memory with the two passed in states.
 func ScheduleAdditionLoadBalancerNodePools(
@@ -548,27 +522,30 @@ func ScheduleAdditionLoadBalancerNodePools(
 	diff *NodePoolsDiffResult,
 	opts LoadBalancerNodePoolsOptions,
 ) *spec.TaskEvent {
-	var pipeline []*spec.Stage
+	var (
+		pipeline  []*spec.Stage
+		terraform *spec.StageTerraformer
+		merge     = opts.IsStatic || opts.Built
+	)
 
-	pipeline = append(pipeline, &spec.Stage{
-		StageKind: &spec.Stage_Terraformer{
-			Terraformer: &spec.StageTerraformer{
-				Description: &spec.StageDescription{
-					About:      "Reconciling infrastructure for the load balancer",
-					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-				},
-				SubPasses: []*spec.StageTerraformer_SubPass{
-					{
-						Kind: spec.StageTerraformer_UPDATE_INFRASTRUCTURE,
-						Description: &spec.StageDescription{
-							About:      "Reconciling firewalls and VMs for new nodes/nodepools",
-							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-						},
+	if !merge {
+		terraform = &spec.StageTerraformer{
+			Description: &spec.StageDescription{
+				About:      "Reconciling infrastructure for the load balancer",
+				ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+			},
+			SubPasses: []*spec.StageTerraformer_SubPass{
+				{
+					Kind: spec.StageTerraformer_UPDATE_NODEPOOLS,
+					Description: &spec.StageDescription{
+						About:      "Reconciling VMs for new nodes",
+						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
 					},
 				},
 			},
-		},
-	})
+		}
+		pipeline = append(pipeline, &spec.Stage{StageKind: &spec.Stage_Terraformer{Terraformer: terraform}})
+	}
 
 	ans := spec.Stage_Ansibler{
 		Ansibler: &spec.StageAnsibler{
@@ -632,139 +609,74 @@ func ScheduleAdditionLoadBalancerNodePools(
 		}...)
 	}
 
-	pipeline = append(pipeline, &spec.Stage{
-		StageKind: &spec.Stage_Kuber{
-			Kuber: &spec.StageKuber{
-				Description: &spec.StageDescription{
-					About:      "Configuring cluster",
-					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-				},
-				SubPasses: []*spec.StageKuber_SubPass{
-					{
-						Kind: spec.StageKuber_STORE_LB_SCRAPE_CONFIG,
-						Description: &spec.StageDescription{
-							About: "Reconciling scrape config",
-							// Failing to reconcile scrape config is not a fatal error.
-							ErrorLevel: spec.ErrorLevel_ERROR_WARN,
-						},
-					},
-				},
-			},
-		},
-	})
+	pipeline = append(pipeline, loadBalancerDnsStage("Pointing the DNS to the new nodes"), loadBalancerScrapeConfigStage())
 
 	inFlight := proto.Clone(current).(*spec.Clusters)
-	for np, nodes := range diff.PartiallyAdded {
-		update := spec.Task_Update{
-			Update: &spec.Update{
-				State: &spec.Update_State{
-					K8S:           inFlight.K8S,
-					LoadBalancers: inFlight.LoadBalancers.Clusters,
-				},
-				Delta: nil,
-			},
-		}
-
-		if opts.IsStatic {
-			// For static nodes, merge the nodes directly to the InFlight state,
-			// as they do not need to be build, contrary to the dynamic nodes.
-			dstlb := inFlight.LoadBalancers.Clusters[cid.Index]
-			srclb := desired.LoadBalancers.Clusters[did.Index]
-
-			dst := nodepools.FindByName(np, dstlb.ClusterInfo.NodePools)
-			src := nodepools.FindByName(np, srclb.ClusterInfo.NodePools)
-			nodepools.CopyNodes(dst, src, nodes)
-
-			update.Update.Delta = &spec.Update_AddedLoadBalancerNodes_{
-				AddedLoadBalancerNodes: &spec.Update_AddedLoadBalancerNodes{
-					Handle:      cid.Id,
-					NewNodePool: false,
-					NodePool:    np,
-					Nodes:       nodes,
-				},
-			}
-		} else {
-			srclb := desired.LoadBalancers.Clusters[did.Index]
-			src := nodepools.FindByName(np, srclb.ClusterInfo.NodePools)
-			toAdd := nodepools.CloneTargetNodes(src, nodes)
-
-			update.Update.Delta = &spec.Update_TfAddLoadBalancerNodes{
-				TfAddLoadBalancerNodes: &spec.Update_TerraformerAddLoadBalancerNodes{
-					Handle: cid.Id,
-					Kind: &spec.Update_TerraformerAddLoadBalancerNodes_Existing_{
-						Existing: &spec.Update_TerraformerAddLoadBalancerNodes_Existing{
-							Nodepool: np,
-							Nodes:    toAdd,
-						},
-					},
-				},
-			}
-		}
-
+	update := &spec.Update{State: &spec.Update_State{K8S: inFlight.K8S, LoadBalancers: inFlight.LoadBalancers.Clusters}}
+	task := func(description string) *spec.TaskEvent {
 		return &spec.TaskEvent{
-			Id:        uuid.New().String(),
-			Timestamp: timestamppb.New(time.Now().UTC()),
-			Event:     spec.Event_UPDATE,
-			Task: &spec.Task{
-				Do: &update,
-			},
-			Description: fmt.Sprintf("Adding %v nodes to nodepool %q for loadbalancer %q", len(nodes), np, cid.Id),
+			Id:          uuid.New().String(),
+			Timestamp:   timestamppb.New(time.Now().UTC()),
+			Event:       spec.Event_UPDATE,
+			Task:        &spec.Task{Do: &spec.Task_Update{Update: update}},
+			Description: description,
 			Pipeline:    pipeline,
 		}
 	}
 
-	for np, nodes := range diff.Added {
-		srclb := desired.LoadBalancers.Clusters[did.Index]
-		src := nodepools.FindByName(np, srclb.ClusterInfo.NodePools)
-		toAdd := proto.Clone(src).(*spec.NodePool)
+	for np, nodes := range diff.PartiallyAdded {
+		// The nodes are merged into the inFlight state right away, as they need no infrastructure built.
+		src := nodepools.FindByName(np, desired.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools)
+		dst := nodepools.FindByName(np, inFlight.LoadBalancers.Clusters[cid.Index].ClusterInfo.NodePools)
+		nodepools.CopyNodes(dst, src, nodes)
+		update.Delta = &spec.Update_AddedLoadBalancerNodes_{AddedLoadBalancerNodes: &spec.Update_AddedLoadBalancerNodes{
+			Handle:   cid.Id,
+			NodePool: np,
+			Nodes:    nodes,
+		}}
+		return task(fmt.Sprintf("Adding %v nodes to nodepool %q for loadbalancer %q", len(nodes), np, cid.Id))
+	}
 
-		update := spec.Task_Update{
-			Update: &spec.Update{
-				State: &spec.Update_State{
-					K8S:           inFlight.K8S,
-					LoadBalancers: inFlight.LoadBalancers.Clusters,
-				},
-				Delta: nil,
-			},
+	for np, nodes := range diff.Added {
+		toAdd := proto.Clone(nodepools.FindByName(np, desired.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools)).(*spec.NodePool)
+		description := fmt.Sprintf("Adding nodepool %q for loadbalancer %q", np, cid.Id)
+
+		if merge {
+			// Same reason as with partial additions.
+			dst := inFlight.LoadBalancers.Clusters[cid.Index]
+			dst.ClusterInfo.NodePools = append(dst.ClusterInfo.NodePools, toAdd)
+			update.Delta = &spec.Update_AddedLoadBalancerNodes_{AddedLoadBalancerNodes: &spec.Update_AddedLoadBalancerNodes{
+				Handle:      cid.Id,
+				NewNodePool: true,
+				NodePool:    np,
+				Nodes:       nodes,
+			}}
+			return task(description)
 		}
 
-		if opts.IsStatic {
-			// For static nodes, merge directly into the InFlight state,
-			// as they do not need to be build, contrary to the dynamic nodes.
-			dstlb := inFlight.LoadBalancers.Clusters[cid.Index]
-			dstlb.ClusterInfo.NodePools = append(dstlb.ClusterInfo.NodePools, toAdd)
-
-			update.Update.Delta = &spec.Update_AddedLoadBalancerNodes_{
-				AddedLoadBalancerNodes: &spec.Update_AddedLoadBalancerNodes{
-					Handle:      cid.Id,
-					NewNodePool: true,
-					NodePool:    np,
-					Nodes:       nodes,
+		if commoninfra.NeedsCommonInfra(current.LoadBalancers.Clusters[cid.Index].ClusterInfo.NodePools, toAdd) {
+			terraform.SubPasses = []*spec.StageTerraformer_SubPass{
+				{
+					Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
+					Description: &spec.StageDescription{
+						About:      "Reconciling common infrastructure for the new nodepool",
+						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+					},
 				},
-			}
-		} else {
-			update.Update.Delta = &spec.Update_TfAddLoadBalancerNodes{
-				TfAddLoadBalancerNodes: &spec.Update_TerraformerAddLoadBalancerNodes{
-					Handle: cid.Id,
-					Kind: &spec.Update_TerraformerAddLoadBalancerNodes_New_{
-						New: &spec.Update_TerraformerAddLoadBalancerNodes_New{
-							Nodepool: toAdd,
-						},
+				{
+					Kind: spec.StageTerraformer_UPDATE_NODEPOOLS,
+					Description: &spec.StageDescription{
+						About:      "Spawning VMs for the new nodepool",
+						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
 					},
 				},
 			}
 		}
-
-		return &spec.TaskEvent{
-			Id:        uuid.New().String(),
-			Timestamp: timestamppb.New(time.Now().UTC()),
-			Event:     spec.Event_UPDATE,
-			Task: &spec.Task{
-				Do: &update,
-			},
-			Description: fmt.Sprintf("Adding nodepool %q for loadbalancer %q", np, cid.Id),
-			Pipeline:    pipeline,
-		}
+		update.Delta = &spec.Update_TfAddLoadBalancerNodes{TfAddLoadBalancerNodes: &spec.Update_TerraformerAddLoadBalancerNodes{
+			Handle: cid.Id,
+			Kind:   &spec.Update_TerraformerAddLoadBalancerNodes_New_{New: &spec.Update_TerraformerAddLoadBalancerNodes_New{Nodepool: toAdd}},
+		}}
+		return task(description)
 	}
 
 	return nil
@@ -1395,7 +1307,7 @@ func ScheduleDeleteRoles(current *spec.Clusters, cid LoadBalancerIdentifier, rol
 						},
 						SubPasses: []*spec.StageTerraformer_SubPass{
 							{
-								Kind: spec.StageTerraformer_UPDATE_INFRASTRUCTURE,
+								Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
 								Description: &spec.StageDescription{
 									About:      "Adjusting firewalls rules after deletetion of roles",
 									ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
@@ -1508,7 +1420,7 @@ func ScheduleAddRoles(current, desired *spec.Clusters, cid, did LoadBalancerIden
 						},
 						SubPasses: []*spec.StageTerraformer_SubPass{
 							{
-								Kind: spec.StageTerraformer_UPDATE_INFRASTRUCTURE,
+								Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
 								Description: &spec.StageDescription{
 									About:      "Reconciling firewalls for new roles",
 									ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
@@ -1660,13 +1572,15 @@ func ScheduleReconcileRoleTargetPools(
 // memory with the two passed in states.
 func ScheduleRollingUpdateLoadBalancer(
 	current *spec.Clusters,
+	buffer map[string]*spec.InfraNodePool,
 	cid LoadBalancerIdentifier,
 	np string,
 	templates *spec.TemplateRepository,
 	opts LoadBalancerNodePoolsOptions,
 ) *spec.TaskEvent {
+	// The new nodepool must not reuse what nodepools outside of the current state hold.
 	newNodePool, err := CreateNodePoolForRollingUpdate(
-		current,
+		withOutsideNodePools(current, buffer),
 		&cid,
 		np,
 		templates,
@@ -1836,7 +1750,7 @@ func ScheduleRefreshLoadBalancerRoleExternalSettings(
 						},
 						SubPasses: []*spec.StageTerraformer_SubPass{
 							{
-								Kind: spec.StageTerraformer_UPDATE_INFRASTRUCTURE,
+								Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
 								Description: &spec.StageDescription{
 									About:      "Reconciling firewalls for role",
 									ErrorLevel: spec.ErrorLevel_ERROR_FATAL,

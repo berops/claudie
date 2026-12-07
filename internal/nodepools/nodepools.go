@@ -469,6 +469,42 @@ func Dynamic(nodepools []*spec.NodePool) []*spec.NodePool {
 	return dynamic
 }
 
+// WithRetained returns the nodepools with the nodes of the retained nodepools of the same name
+// added, followed by the retained nodepools of no such name, for rendering them. The returned
+// nodepools share their own nodes with the passed in ones.
+func WithRetained(nodepools, retained []*spec.NodePool) []*spec.NodePool {
+	if len(retained) == 0 {
+		return nodepools
+	}
+	out := make([]*spec.NodePool, 0, len(nodepools))
+	for _, np := range nodepools {
+		var extra []*spec.Node
+		for _, r := range retained {
+			if r.Name != np.Name {
+				continue
+			}
+			for _, n := range r.Nodes {
+				if !slices.ContainsFunc(np.Nodes, func(o *spec.Node) bool { return o.Name == n.Name }) {
+					extra = append(extra, n)
+				}
+			}
+		}
+		if len(extra) == 0 {
+			out = append(out, np)
+			continue
+		}
+		merged := cloneWithoutNodes(np)
+		merged.Nodes = append(slices.Clone(np.Nodes), extra...)
+		out = append(out, merged)
+	}
+	for _, r := range retained {
+		if FindByName(r.Name, nodepools) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // Static returns every static nodepool.
 func Static(nodepools []*spec.NodePool) []*spec.NodePool {
 	static := make([]*spec.NodePool, 0, len(nodepools))
@@ -628,4 +664,73 @@ func PublicEndpoints(nodepools []*spec.NodePool) []string {
 	}
 
 	return ips
+}
+
+// WithoutNodes returns a copy of the nodepool without its nodes, with the count of a dynamic
+// nodepool set to 0.
+func WithoutNodes(np *spec.NodePool) *spec.NodePool {
+	out := cloneWithoutNodes(np)
+	if dyn := out.GetDynamicNodePool(); dyn != nil {
+		dyn.Count = 0
+	}
+	return out
+}
+
+// cloneWithoutNodes returns a deep copy of the nodepool with no nodes, so its nodes are never copied.
+func cloneWithoutNodes(np *spec.NodePool) *spec.NodePool {
+	nodes := np.Nodes
+	np.Nodes = nil
+	out := proto.Clone(np).(*spec.NodePool)
+	np.Nodes = nodes
+	return out
+}
+
+// NodesNamed returns the nodes of the nodepool with a name in names, without copying them.
+func NodesNamed(np *spec.NodePool, names []string) []*spec.Node {
+	var out []*spec.Node
+	for _, n := range np.GetNodes() {
+		if slices.Contains(names, n.Name) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// NodeNames returns the names of the nodes.
+func NodeNames(nodes []*spec.Node) []string {
+	out := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, n.Name)
+	}
+	return out
+}
+
+// CloneNodes returns a deep copy of the nodes.
+func CloneNodes(nodes []*spec.Node) []*spec.Node {
+	out := make([]*spec.Node, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, proto.Clone(n).(*spec.Node))
+	}
+	return out
+}
+
+// KeepNodes keeps only the nodes of the nodepool with a name in names, and sets the count of a
+// dynamic nodepool to the number of nodes kept.
+func KeepNodes(np *spec.NodePool, names []string) {
+	np.Nodes = slices.DeleteFunc(np.Nodes, func(n *spec.Node) bool { return !slices.Contains(names, n.Name) })
+	if dyn := np.GetDynamicNodePool(); dyn != nil {
+		dyn.Count = int32(len(np.Nodes))
+	}
+}
+
+// BuiltNodeNames returns the names in names of the nodes of the nodepool that were built, which
+// have a public endpoint.
+func BuiltNodeNames(np *spec.NodePool, names []string) []string {
+	var out []string
+	for _, n := range np.GetNodes() {
+		if slices.Contains(names, n.Name) && n.Public != "" {
+			out = append(out, n.Name)
+		}
+	}
+	return out
 }

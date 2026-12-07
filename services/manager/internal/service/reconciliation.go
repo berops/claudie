@@ -48,6 +48,7 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 	PopulateEntriesForNewClusters(&pending.Clusters, desiredStates)
 
 	clusterResult := make(map[string]ScheduleResult, len(pending.Clusters))
+	var publishesInfra bool
 
 	for cluster, state := range pending.Clusters {
 		// The default settings if always to reschedule
@@ -62,6 +63,8 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 			current      = state.Current
 			desiredState = desiredStates[cluster]
 
+			previousInFlight = state.InFlight
+
 			isCurrentNil     = current == nil || (current.K8S == nil && len(current.LoadBalancers.Clusters) == 0)
 			isDesiredNil     = desiredState == nil || (desiredState.K8S == nil && len(desiredState.LoadBalancers.Clusters) == 0)
 			hasInFlightState = state.InFlight != nil && state.InFlight.Task != nil
@@ -69,6 +72,9 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 			noop      = isCurrentNil && isDesiredNil && !hasInFlightState
 			isCreate  = isCurrentNil && !isDesiredNil
 			isDestroy = (!isCurrentNil || hasInFlightState) && isDesiredNil
+
+			// isUpdate is set by the event switch when none of the above applies.
+			isUpdate bool
 		)
 
 	event_switch:
@@ -79,10 +85,6 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 			clusterResult[cluster] = NoReschedule
 		case isCreate:
 			if hasInFlightState {
-				logger.
-					Info().
-					Msg("Detected cluster to Create, but has previous InFlight state that will be scheduled for deletion")
-
 				cs, err := state.InFlight.Task.MutableClusters()
 				if err != nil {
 					logger.Err(err).Msg("Failed to schedule a destroy of the cluster, skipping")
@@ -96,8 +98,17 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 				//
 				// If that fails, that will trigger another reconciliation iteration,
 				// while keeping the original [state.Current] unmodified.
-				state.InFlight = ScheduleDeleteCluster(cs)
-				break
+				//
+				// A previous deletion may already have destroyed all of it, in which
+				// case the cluster is created right away.
+				if cs.GetK8S() != nil {
+					logger.
+						Info().
+						Msg("Detected cluster to Create, but has previous InFlight state that will be scheduled for deletion")
+
+					state.InFlight = ScheduleDeleteCluster(cs)
+					break
+				}
 			}
 
 			// Choose API endpoint.
@@ -134,6 +145,16 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 				del = clustersUnion(current, cs)
 			}
 
+			// A previous deletion already destroyed all of the infrastructure.
+			if del.GetK8S() == nil {
+				state.InFlight = nil
+				clusterResult[cluster] = NotReady
+				break
+			}
+
+			// The infrastructure of nodepools outside of the current state is destroyed along with the clusters.
+			del = withOutsideNodePools(del, state.WarmNodePoolBuffer)
+
 			if err := managementcluster.DeleteKubeconfig(pending.Name, del); err != nil {
 				logger.Err(err).Msg("Failed to delete kubeconfig secret in the management cluster")
 			}
@@ -144,6 +165,7 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 
 			state.InFlight = ScheduleDeleteCluster(del)
 		default:
+			isUpdate = true
 			if err := managementcluster.StoreKubeconfig(pending.Name, current); err != nil {
 				logger.Err(err).Msg("Failed to store kubeconfig in the management cluster")
 			}
@@ -214,9 +236,10 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 				}
 
 				// If there was atleast one nodepool for which the target size was
-				// changed or a counter was pruned, skip the below task scheduling.
+				// changed or a counter was pruned, skip the below task scheduling,
+				// including the tasks of the buffer, until the next iteration.
 				if clusterResult[cluster] == NotReady {
-					break event_switch
+					continue
 				}
 			}
 
@@ -238,8 +261,10 @@ Failed to extract state from failed 'InFlight' state: %v
 					break event_switch
 				}
 				updatedCredentials = updateCredentials(inFlight, desiredState)
+				updatedCredentials = rotateCredentials(desiredState, taskNodePools(state.InFlight)...) || updatedCredentials
 			}
 			updatedCredentials = updateCredentials(current, desiredState) || updatedCredentials
+			updatedCredentials = rotateCredentials(desiredState, bufferNodePools(state.WarmNodePoolBuffer)...) || updatedCredentials
 
 			if updatedCredentials {
 				clusterResult[cluster] = NotReady
@@ -259,6 +284,15 @@ Failed to extract state from failed 'InFlight' state: %v
 
 			// Could be nil or could be a Task that failed.
 			lastTask := state.InFlight
+
+			// The common infrastructure of a nodepool the buffer destroyed is removed before
+			// anything else, as long as it exists only it is rendered with its provider.
+			if removing := removingNodePool(state.WarmNodePoolBuffer, current); lastTask == nil && removing != nil {
+				logger.Info().Msgf("Scheduling removal of the common infrastructure of destroyed nodepool %q", removing.Nodepool.Name)
+				state.InFlight = ScheduleRemoveCommonInfra(current, state.WarmNodePoolBuffer, removing)
+				clusterResult[cluster] = Reschedule
+				break event_switch
+			}
 
 			current := current
 			localDesired := desiredState
@@ -287,8 +321,12 @@ Failed to extract state from failed 'InFlight' state: %v
 			// returned diffs.
 			logger.Debug().Msg("Health checking current state")
 
-			hc := HealthCheck(logger, current)
-			diff := Diff(current, localDesired)
+			hc := healthCheck(logger, current)
+			diffOf := Diff
+			if lastTask != nil {
+				diffOf = rollbackDiff
+			}
+			diff := diffOf(current, localDesired)
 			nodesStatus, err := CheckNodesStatus(logger, current, hc)
 			if err != nil {
 				clusterResult[cluster] = NotReady
@@ -301,6 +339,9 @@ Failed to extract state from failed 'InFlight' state: %v
 
 				logger.Error().Msg(state.State.Description)
 				break event_switch
+			}
+			if lastTask != nil {
+				forgetNotJoinedUncommittedNodes(nodesStatus, localDesired)
 			}
 
 			if shouldRescheduleInFlight(lastTask) {
@@ -318,7 +359,7 @@ Failed to extract state from failed 'InFlight' state: %v
 				// For handling unreachable nodes use the actual `desiredState` as is in the
 				// InputManifest needs to be used as nodes could have been manually deleted by the user.
 				// Otherwise these changes will never be tracked and form a endless loop.
-				next, err := handleClusterUnknownNodes(logger, current, desiredState, diff, nodesStatus, hc)
+				next, err := handleClusterUnknownNodes(logger, current, desiredState, state.WarmNodePoolBuffer, diff, nodesStatus, hc)
 				if err != nil {
 					logger.
 						Debug().
@@ -372,7 +413,7 @@ Failed to extract state from failed 'InFlight' state: %v
 				break
 			}
 
-			if state.InFlight = handleUpdate(hc, diff, current, localDesired); state.InFlight != nil {
+			if state.InFlight = handleUpdate(hc, diff, current, localDesired, state.WarmNodePoolBuffer, lastTask != nil); state.InFlight != nil {
 				clusterResult[cluster] = Reschedule
 
 				logger.
@@ -387,7 +428,7 @@ Failed to extract state from failed 'InFlight' state: %v
 				// For handling unreachable nodes use the actual `desiredState` as is in the
 				// InputManifest needs to be used as nodes could have been manually deleted by the user.
 				// Otherwise these changes will never be tracked and form a endless loop.
-				next, err := handleClusterUnknownNodes(logger, current, desiredState, diff, nodesStatus, hc)
+				next, err := handleClusterUnknownNodes(logger, current, desiredState, state.WarmNodePoolBuffer, diff, nodesStatus, hc)
 				if err != nil {
 					clusterResult[cluster] = NotReady
 
@@ -427,12 +468,15 @@ Failed to extract state from failed 'InFlight' state: %v
 				} else {
 					// There was no InFlight state and also no task to be scheduled
 					// decrement ticks and check whether a refresh of the infrastructure
-					// should be issued.
+					// should be issued, unless the buffer still builds added nodes.
 					clusterResult[cluster] = NotReady
+					buildingAddedNodes := buildsAddedNodes(diff)
 
-					// Current state matches the desired state, earlier failures to add nodes were reconciled.
-					clear(state.GetCounters().GetK8SNodePoolConsecutiveAddNodesFailures())
-					clear(state.GetCounters().GetLbNodePoolConsecutiveAddNodesFailures())
+					if !buildingAddedNodes {
+						// Current state matches the desired state, earlier failures to add nodes were reconciled.
+						clear(state.GetCounters().GetK8SNodePoolConsecutiveAddNodesFailures())
+						clear(state.GetCounters().GetLbNodePoolConsecutiveAddNodesFailures())
+					}
 
 					pendingUnhealthy := len(nodesStatus.NotJoinedKubernetesNodes) +
 						len(nodesStatus.UnknownKubernetesNodes) +
@@ -445,7 +489,7 @@ Failed to extract state from failed 'InFlight' state: %v
 						// For handling unreachable nodes use the actual `desiredState` as is in the
 						// InputManifest needs to be used as nodes could have been manually deleted by the user.
 						// Otherwise these changes will never be tracked and form a endless loop.
-						next, err := handleClusterUnknownNodes(logger, current, desiredState, diff, nodesStatus, hc)
+						next, err := handleClusterUnknownNodes(logger, current, desiredState, state.WarmNodePoolBuffer, diff, nodesStatus, hc)
 						if err != nil {
 							clusterResult[cluster] = NotReady
 
@@ -475,6 +519,10 @@ Failed to extract state from failed 'InFlight' state: %v
 						}
 					}
 
+					if buildingAddedNodes {
+						break event_switch
+					}
+
 					state.State.TicksUntilRefresh = max(state.State.TicksUntilRefresh, 0)
 					state.State.TicksUntilRefresh -= 1
 
@@ -490,6 +538,36 @@ Failed to extract state from failed 'InFlight' state: %v
 				}
 			}
 		}
+
+		if state.WarmNodePoolBuffer == nil {
+			state.WarmNodePoolBuffer = make(map[string]*spec.InfraNodePool)
+		}
+
+		// A task changing the infrastructure of nodepools the buffer still works on waits
+		// for the buffer, which starts nothing more the task would wait for.
+		var waiting *spec.TaskEvent
+		if state.InFlight != previousInFlight && waitsForBuffer(state.WarmNodePoolBuffer, state.InFlight) {
+			logger.Info().Msgf("Task %q waits for the buffer to finish working on its nodepools", state.InFlight.Description)
+			waiting, state.InFlight = state.InFlight, previousInFlight
+			clusterResult[cluster] = NotReady
+		}
+
+		// What the InFlight task works on outside of the current state is recorded
+		// from the moment it is scheduled.
+		recordInFlight(state.WarmNodePoolBuffer, state.InFlight)
+
+		// The buffer builds desired nodes and destroys drained ones next to the InFlight
+		// task, unless the InFlight task is a failed one that was not scheduled again.
+		held := clusterResult[cluster] != Reschedule && state.InFlight != nil && state.InFlight == previousInFlight
+		if isUpdate && !held {
+			settleBuffer(state.WarmNodePoolBuffer, current, desiredState, state.InFlight)
+			if scheduleInfraTasks(state.WarmNodePoolBuffer, current, desiredState, state.InFlight, waiting) {
+				logger.Info().Msg("Scheduled tasks building or destroying the infrastructure of nodepools")
+				clusterResult[cluster] = Reschedule
+			}
+		}
+		// A task of the buffer that moved to its next stage is published even next to a held task.
+		publishesInfra = publishesInfra || hasTasksToPublish(state.WarmNodePoolBuffer)
 
 		switch clusterResult[cluster] {
 		case Reschedule, NoReschedule:
@@ -531,7 +609,7 @@ Failed to extract state from failed 'InFlight' state: %v
 	}
 
 	switch {
-	case reschedule > 0:
+	case reschedule > 0 || publishesInfra:
 		finalResult = Reschedule
 	case notReady > 0:
 		finalResult = NotReady
@@ -687,7 +765,13 @@ func clustersUnion(old, modified *spec.Clusters) *spec.Clusters {
 }
 
 // Handles reconciliation for updating existing clusters.
-func handleUpdate(hc HealthCheckStatus, diff DiffResult, current, desired *spec.Clusters) *spec.TaskEvent {
+func handleUpdate(
+	hc HealthCheckStatus,
+	diff DiffResult,
+	current, desired *spec.Clusters,
+	buffer map[string]*spec.InfraNodePool,
+	rollingBack bool,
+) *spec.TaskEvent {
 	var (
 		lbr = LoadBalancersReconciliate{
 			Hc:      &hc,
@@ -695,12 +779,14 @@ func handleUpdate(hc HealthCheckStatus, diff DiffResult, current, desired *spec.
 			Proxy:   &diff.Kubernetes.Proxy,
 			Current: current,
 			Desired: desired,
+			Buffer:  buffer,
 		}
 		kr = KubernetesReconciliate{
 			Hc:      &hc,
 			Diff:    &diff.Kubernetes,
 			Current: current,
 			Desired: desired,
+			Buffer:  buffer,
 		}
 	)
 
@@ -716,8 +802,20 @@ func handleUpdate(hc HealthCheckStatus, diff DiffResult, current, desired *spec.
 		return next
 	}
 
+	// What follows waits for the added nodes the buffer still builds.
+	if buildsAddedNodes(diff) {
+		return nil
+	}
+
 	if next := PostKubernetesDiff(lbr); next != nil {
 		return next
+	}
+
+	// Drift repairs commit the state they are built from, so a rollback undoes the failed change first.
+	repairsDrift := !rollingBack
+
+	if repairsDrift && hc.Cluster.ControlNodesHave6443 && clusters.FindLoadBalancerApiServerEndpoint(current.LoadBalancers.Clusters) != nil {
+		return ScheduleControlNodesPort6443(current, false)
 	}
 
 	if next := KubernetesDeletions(kr); next != nil {
@@ -732,11 +830,25 @@ func handleUpdate(hc HealthCheckStatus, diff DiffResult, current, desired *spec.
 		return next
 	}
 
-	if hc.Cluster.VpnDrift {
+	if repairsDrift && hc.Cluster.VpnDrift {
 		return ScheduleRefreshVPN(kr.Diff.Proxy.CurrentUsed, current)
 	}
 
 	return nil
+}
+
+// buildsAddedNodes returns whether nodes added to the kubernetes cluster or to its loadbalancers
+// are still built by the buffer.
+func buildsAddedNodes(diff DiffResult) bool {
+	if len(diff.Kubernetes.Dynamic.Added) > 0 || len(diff.Kubernetes.Dynamic.PartiallyAdded) > 0 {
+		return true
+	}
+	for _, modified := range diff.LoadBalancers.Modified {
+		if len(modified.Dynamic.Added) > 0 || len(modified.Dynamic.PartiallyAdded) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // pruneConsecutiveAddNodesFailures removes the consecutive add nodes failures of nodepools
@@ -825,6 +937,7 @@ func handleClusterUnknownNodes(
 	logger zerolog.Logger,
 	current *spec.Clusters,
 	desired *spec.Clusters,
+	buffer map[string]*spec.InfraNodePool,
 	diff DiffResult,
 	ns UnknownNodeStatus,
 	hc HealthCheckStatus,
@@ -834,6 +947,7 @@ func handleClusterUnknownNodes(
 		Diff:       &diff.Kubernetes,
 		Current:    current,
 		Desired:    desired,
+		Buffer:     buffer,
 	}
 
 	// Handle loadbalancers first.
