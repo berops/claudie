@@ -1,11 +1,13 @@
 package service
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +44,9 @@ type NodeDescription struct {
 	NodePool   string
 	PublicIPv4 string
 	IsControl  bool
+
+	// Set only for dynamic nodes.
+	SSH clusters.NodeEndpoint
 
 	// Could be omitted.
 	// If absent, can be interpreted as unknown state.
@@ -297,6 +302,14 @@ func HealthCheck(logger zerolog.Logger, state *spec.Clusters) HealthCheckStatus 
 					v.NodePool = np.Name
 					v.PublicIPv4 = n.Public
 					v.IsControl = np.IsControl
+					if dyn := np.GetDynamicNodePool(); dyn != nil {
+						v.SSH = clusters.NodeEndpoint{
+							Ip:       n.Public,
+							Port:     fmt.Sprint(nodepools.NodeSSHPort(np, n)),
+							Username: nodepools.NodeSSHUsername(n),
+							SSHKey:   dyn.PrivateKey,
+						}
+					}
 				}
 			}
 		}
@@ -333,6 +346,40 @@ func HealthCheck(logger zerolog.Logger, state *spec.Clusters) HealthCheckStatus 
 
 	result.Cluster.VpnDrift = !ok
 	return result
+}
+
+// When the nodes of each cluster were first seen unreachable via SSH.
+// shortcut: in-memory, a manager restart restarts the grace period.
+var sshUnreachableSince = map[string]map[string]time.Time{}
+
+// markSSHUnreachableNodes marks ready dynamic worker nodes that are unreachable via SSH as
+// not ready, to be deleted with the other unhealthy nodes after [TimeForNodeDeletion].
+func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthCheckStatus) {
+	ready := make(map[clusters.NodeEndpoint]*NodeDescription)
+	for _, n := range hc.Cluster.Nodes {
+		if n.Ready && !n.IsControl && !n.SSH.Incomplete() {
+			ready[n.SSH] = n
+		}
+	}
+
+	unreachable := clusters.PingNodes(logger, slices.Collect(maps.Keys(ready)))
+	if len(unreachable)*2 > len(ready) {
+		// Most likely the manager itself has connectivity issues.
+		logger.Warn().Msgf("%d out of %d worker nodes are unreachable via SSH, ignoring", len(unreachable), len(ready))
+		unreachable = nil
+	}
+
+	since := make(map[string]time.Time, len(unreachable))
+	for _, ep := range unreachable {
+		n := ready[ep]
+		t := cmp.Or(sshUnreachableSince[clusterID][n.K8sName], time.Now())
+		since[n.K8sName] = t
+
+		logger.Warn().Msgf("Kubernetes node %q is unreachable via SSH since %s", n.K8sName, t.Format(time.RFC3339))
+		n.Ready = false
+		n.LastTransitionTime = &metav1.Time{Time: t}
+	}
+	sshUnreachableSince[clusterID] = since
 }
 
 // HealthChecks the Peers of the wireguard network of a random Node.

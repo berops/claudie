@@ -164,6 +164,12 @@ func PingLoadBalancerNodes(logger zerolog.Logger, state *spec.Clusters) (map[str
 	return out, err
 }
 
+// PingNodes pings the passed in endpoints and returns those that are unreachable.
+func PingNodes(logger zerolog.Logger, eps []NodeEndpoint) []NodeEndpoint {
+	unreachable, _ := pingAll(logger, pingConcurrentWorkers, eps, SSHPing)
+	return unreachable
+}
+
 func pingAll(
 	logger zerolog.Logger,
 	goroutineCount int,
