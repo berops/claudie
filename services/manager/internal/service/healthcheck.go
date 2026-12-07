@@ -45,7 +45,6 @@ type NodeDescription struct {
 	PublicIPv4 string
 	IsControl  bool
 
-	// Set only for dynamic nodes.
 	SSH clusters.NodeEndpoint
 
 	// Could be omitted.
@@ -302,13 +301,11 @@ func HealthCheck(logger zerolog.Logger, state *spec.Clusters) HealthCheckStatus 
 					v.NodePool = np.Name
 					v.PublicIPv4 = n.Public
 					v.IsControl = np.IsControl
-					if dyn := np.GetDynamicNodePool(); dyn != nil {
-						v.SSH = clusters.NodeEndpoint{
-							Ip:       n.Public,
-							Port:     fmt.Sprint(nodepools.NodeSSHPort(np, n)),
-							Username: nodepools.NodeSSHUsername(n),
-							SSHKey:   dyn.PrivateKey,
-						}
+					v.SSH = clusters.NodeEndpoint{
+						Ip:       n.Public,
+						Port:     fmt.Sprint(nodepools.NodeSSHPort(np, n)),
+						Username: nodepools.NodeSSHUsername(n),
+						SSHKey:   cmp.Or(np.GetDynamicNodePool().GetPrivateKey(), np.GetStaticNodePool().GetNodeKeys()[n.Public]),
 					}
 				}
 			}
@@ -352,12 +349,12 @@ func HealthCheck(logger zerolog.Logger, state *spec.Clusters) HealthCheckStatus 
 // shortcut: in-memory, a manager restart restarts the grace period.
 var sshUnreachableSince = map[string]map[string]time.Time{}
 
-// markSSHUnreachableNodes marks ready dynamic worker nodes that are unreachable via SSH as
-// not ready, to be deleted with the other unhealthy nodes after [TimeForNodeDeletion].
+// markSSHUnreachableNodes tracks the ready nodes that are unreachable via SSH. Dynamic worker nodes
+// are marked as not ready, to be deleted with the other unhealthy nodes after [TimeForNodeDeletion].
 func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthCheckStatus) {
 	ready := make(map[clusters.NodeEndpoint]*NodeDescription)
 	for _, n := range hc.Cluster.Nodes {
-		if n.Ready && !n.IsControl && !n.SSH.Incomplete() {
+		if n.Ready && !n.SSH.Incomplete() {
 			ready[n.SSH] = n
 		}
 	}
@@ -365,7 +362,7 @@ func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthC
 	unreachable := clusters.PingNodes(logger, slices.Collect(maps.Keys(ready)))
 	if len(unreachable)*2 > len(ready) {
 		// Most likely the manager itself has connectivity issues.
-		logger.Warn().Msgf("%d out of %d worker nodes are unreachable via SSH, ignoring", len(unreachable), len(ready))
+		logger.Warn().Msgf("%d out of %d nodes are unreachable via SSH, ignoring", len(unreachable), len(ready))
 		unreachable = nil
 	}
 
@@ -376,6 +373,10 @@ func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthC
 		since[n.K8sName] = t
 
 		logger.Warn().Msgf("Kubernetes node %q is unreachable via SSH since %s", n.K8sName, t.Format(time.RFC3339))
+		if n.IsStatic || n.IsControl {
+			// Kept as they are, Claudie does not delete them on its own.
+			continue
+		}
 		n.Ready = false
 		n.LastTransitionTime = &metav1.Time{Time: t}
 	}
