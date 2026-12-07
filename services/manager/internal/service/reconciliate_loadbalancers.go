@@ -347,6 +347,7 @@ func ScheduleDeletionLoadBalancerNodePools(
 	// the task will also bundle the update of the VPN as there is a call
 	// to be made to the Ansibler stage.
 	if opts.UseProxy {
+		// Not fatal, a node unreachable via SSH must not block the deletion.
 		pipeline = append(pipeline, &spec.Stage{
 			StageKind: &spec.Stage_Ansibler{
 				Ansibler: &spec.StageAnsibler{
@@ -359,21 +360,21 @@ func ScheduleDeletionLoadBalancerNodePools(
 							Kind: spec.StageAnsibler_INSTALL_VPN,
 							Description: &spec.StageDescription{
 								About:      "Refreshing VPN on nodes of the cluster after nodes/nodepool deletion",
-								ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+								ErrorLevel: spec.ErrorLevel_ERROR_WARN,
 							},
 						},
 						{
 							Kind: spec.StageAnsibler_UPDATE_PROXY_ENVS_ON_NODES,
 							Description: &spec.StageDescription{
 								About:      "Updating HttpProxy,NoProxy environment variables, after node/nodepool removal",
-								ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+								ErrorLevel: spec.ErrorLevel_ERROR_WARN,
 							},
 						},
 						{
 							Kind: spec.StageAnsibler_COMMIT_PROXY_ENVS,
 							Description: &spec.StageDescription{
 								About:      "Committing proxy environment variables",
-								ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+								ErrorLevel: spec.ErrorLevel_ERROR_WARN,
 							},
 						},
 					},
@@ -1137,6 +1138,7 @@ func ScheduleDeleteLoadBalancer(useProxy bool, current *spec.Clusters, cid LoadB
 	// the task will also bundle the update of the VPN as there is a call
 	// to be made to the Ansibler stage.
 	if useProxy {
+		// Not fatal, a node unreachable via SSH must not block the deletion.
 		pipeline = append(pipeline, &spec.Stage{StageKind: &spec.Stage_Ansibler{
 			Ansibler: &spec.StageAnsibler{
 				Description: &spec.StageDescription{
@@ -1148,21 +1150,21 @@ func ScheduleDeleteLoadBalancer(useProxy bool, current *spec.Clusters, cid LoadB
 						Kind: spec.StageAnsibler_INSTALL_VPN,
 						Description: &spec.StageDescription{
 							About:      "Refreshing VPN on nodes of the cluster",
-							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+							ErrorLevel: spec.ErrorLevel_ERROR_WARN,
 						},
 					},
 					{
 						Kind: spec.StageAnsibler_UPDATE_PROXY_ENVS_ON_NODES,
 						Description: &spec.StageDescription{
 							About:      "Updating HttpProxy,NoProxy environment variables",
-							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+							ErrorLevel: spec.ErrorLevel_ERROR_WARN,
 						},
 					},
 					{
 						Kind: spec.StageAnsibler_COMMIT_PROXY_ENVS,
 						Description: &spec.StageDescription{
 							About:      "Committing proxy environment variables",
-							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+							ErrorLevel: spec.ErrorLevel_ERROR_WARN,
 						},
 					},
 				},
