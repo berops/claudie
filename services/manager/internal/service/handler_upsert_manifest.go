@@ -66,6 +66,8 @@ func (s *Service) UpsertManifest(ctx context.Context, request *pb.UpsertManifest
 	if !bytes.Equal(dbConfig.Manifest.Checksum, request.Manifest.Checksum) {
 		dbConfig.Manifest.Raw = request.Manifest.Raw
 		dbConfig.Manifest.Checksum = request.Manifest.Checksum
+		// Changed content was not applied yet, even if it matches the content applied last.
+		dbConfig.Manifest.LastAppliedChecksum = nil
 		dbConfig.K8SCtx.Name = request.GetK8SCtx().GetName()
 		dbConfig.K8SCtx.Namespace = request.GetK8SCtx().GetNamespace()
 	}
