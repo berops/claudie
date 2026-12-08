@@ -290,9 +290,6 @@ Failed to extract state from failed 'InFlight' state: %v
 			hc := HealthCheck(logger, current)
 			if id := current.K8S.ClusterInfo.Id(); lastTask != nil || len(sshUnreachableSince[id]) > 0 {
 				markSSHUnreachableNodes(logger, id, hc)
-				// static nodes cannot be removed and in that case VPN refresh would
-				// fail again and keep the other tasks from being scheduled
-				hc.Cluster.VpnDrift = false
 			}
 			diff := Diff(current, localDesired)
 			nodesStatus, err := CheckNodesStatus(logger, current, hc)
