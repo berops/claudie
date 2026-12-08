@@ -32,7 +32,7 @@ jobs:
 
       - name: Build and push ${{ matrix.service }} image
         run: |
-          IMGTAG="ghcr.io/berops/claudie/${{ matrix.service }}:${{ github.ref_name }}"
+          IMGTAG="ghcr.io/berops/claudie/${{ matrix.service }}:${GITHUB_REF_NAME}"
           DOCKER_BUILDKIT=1 docker buildx build --push --platform linux/amd64,linux/arm64 --tag $IMGTAG -f ./services/${{ matrix.service }}/Dockerfile .
 
   build-and-publish:
