@@ -1,4 +1,4 @@
-FROM docker.io/library/golang:1.27.2 AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.2 AS build
 
 ARG TARGETARCH
 
@@ -23,7 +23,7 @@ COPY . .
 WORKDIR /go/services/manager/cmd/api-server
 
 #Compile the golang code, CGO_ENABLE=0 removes cross compile dependencies
-RUN CGO_ENABLED=0 go build
+RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build
 
 #Use alpine image to copy certs needed for cloud libraries
 FROM alpine:latest as certs
