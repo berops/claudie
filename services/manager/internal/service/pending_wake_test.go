@@ -111,10 +111,7 @@ func bufferResultWakes(t *testing.T, state manifest.State) bool {
 	cluster := storedState(t, current)
 	cluster.WarmNodePoolBuffer = buffer
 
-	st := store.NewInMemoryStore()
-	if err := st.CreateConfig(ctx, &store.Config{Name: "manifest", Clusters: map[string]*store.ClusterState{"sim": cluster}}); err != nil {
-		t.Fatalf("create config: %v", err)
-	}
+	st := storeWithCluster(t, cluster)
 	im, err := st.GetConfig(ctx, "manifest")
 	if err != nil {
 		t.Fatalf("get config: %v", err)
@@ -123,9 +120,6 @@ func bufferResultWakes(t *testing.T, state manifest.State) bool {
 		im.Manifest.State = state.String()
 		if err := st.UpdateConfig(ctx, im); err != nil {
 			t.Fatalf("move config to %s: %v", state, err)
-		}
-		if im, err = st.GetConfig(ctx, "manifest"); err != nil {
-			t.Fatalf("get config: %v", err)
 		}
 	}
 

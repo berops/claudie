@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"slices"
 
 	"github.com/berops/claudie/internal/clusters"
@@ -9,7 +8,6 @@ import (
 	"github.com/berops/claudie/services/terraformer/internal/worker/service/internal/kubernetes"
 	"github.com/berops/claudie/services/terraformer/internal/worker/service/internal/loadbalancer"
 	"github.com/rs/zerolog"
-
 	"golang.org/x/sync/semaphore"
 )
 
@@ -46,10 +44,7 @@ func reconcileCommonInfrastructure(
 		return
 	}
 
-	var (
-		ctx = context.Background()
-		err error
-	)
+	var err error
 
 	switch delta := action.Update.Delta.(type) {
 	case *spec.Update_TfAddK8SNodes:
@@ -69,7 +64,7 @@ func reconcileCommonInfrastructure(
 		}
 
 		logger = logger.With().Str("cluster", cluster.Id()).Logger()
-		err = cluster.ReconcileCommonNoReplace(ctx, logger, []*spec.NodePool{add.Nodepool}, nil)
+		err = cluster.ReconcileCommonNoReplace(logger, []*spec.NodePool{add.Nodepool}, nil)
 		if err != nil {
 			// Commit the cluster with the new nodepool even on failure, as there is
 			// no mechanism for tracking partial changes out of the terraform output.
@@ -86,8 +81,8 @@ func reconcileCommonInfrastructure(
 			state.K8S.ClusterInfo.NodePools = nps
 		}
 	case *spec.Update_DeletedK8SNodes_:
-		whole := delta.DeletedK8SNodes.GetWhole()
-		if whole == nil || whole.Nodepool.GetDynamicNodePool() == nil {
+		deleted := delta.DeletedK8SNodes.GetWhole().GetNodepool()
+		if deleted.GetDynamicNodePool() == nil {
 			logger.Warn().Msg("Received deletion that does not remove a dynamic nodepool, which does not change the common infrastructure, ignoring")
 			return
 		}
@@ -102,7 +97,7 @@ func reconcileCommonInfrastructure(
 		}
 
 		logger = logger.With().Str("cluster", cluster.Id()).Logger()
-		err = cluster.ReconcileCommonNoReplace(ctx, logger, nil, []*spec.NodePool{whole.Nodepool})
+		err = cluster.ReconcileCommonNoReplace(logger, nil, []*spec.NodePool{deleted})
 	case *spec.Update_TfAddLoadBalancerNodes:
 		add := delta.TfAddLoadBalancerNodes.GetNew()
 		if add == nil {
@@ -127,7 +122,7 @@ func reconcileCommonInfrastructure(
 		}
 
 		logger = logger.With().Str("cluster", lb.Id()).Logger()
-		err = lb.ReconcileCommonNoReplace(ctx, logger, []*spec.NodePool{add.Nodepool}, nil)
+		err = lb.ReconcileCommonNoReplace(logger, []*spec.NodePool{add.Nodepool}, nil)
 		if err != nil {
 			// Commit the loadbalancer with the new nodepool even on failure, as there is
 			// no mechanism for tracking partial changes out of the terraform output.
@@ -167,7 +162,7 @@ func reconcileCommonInfrastructure(
 		}
 
 		logger = logger.With().Str("cluster", lb.Id()).Logger()
-		err = lb.ReconcileCommonNoReplace(ctx, logger, nil, []*spec.NodePool{deleted})
+		err = lb.ReconcileCommonNoReplace(logger, nil, []*spec.NodePool{deleted})
 	case *spec.Update_TfAddLoadBalancerRoles:
 		action := AddLoadBalancerRoles{
 			State: state,

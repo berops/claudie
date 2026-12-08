@@ -41,32 +41,6 @@ type LBcluster struct {
 func (l *LBcluster) Id() string         { return l.Cluster.ClusterInfo.Id() }
 func (l *LBcluster) IsKubernetes() bool { return false }
 
-// dnsBuilder returns the builder of the DNS of the loadbalancer.
-func (l *LBcluster) dnsBuilder() cluster_builder.DnsBuilder {
-	return cluster_builder.DnsBuilder{
-		ClusterName:       l.Cluster.ClusterInfo.Name,
-		ClusterHash:       l.Cluster.ClusterInfo.Hash,
-		ClusterId:         l.Cluster.ClusterInfo.Id(),
-		InputManifest:     l.ProjectName,
-		SpawnProcessLimit: l.SpawnProcessLimit,
-	}
-}
-
-// builder returns the builder of the infrastructure of the loadbalancer.
-func (l *LBcluster) builder() cluster_builder.ClusterBuilder {
-	return cluster_builder.ClusterBuilder{
-		ClusterName:   l.Cluster.ClusterInfo.Name,
-		ClusterHash:   l.Cluster.ClusterInfo.Hash,
-		ClusterId:     l.Cluster.ClusterInfo.Id(),
-		InputManifest: l.ProjectName,
-		Type:          cluster_builder.LoadbalancerCluster,
-		LBInfo: cluster_builder.LoadbalancerClusterInfo{
-			Roles: l.Cluster.Roles,
-		},
-		SpawnProcessLimit: l.SpawnProcessLimit,
-	}
-}
-
 func (l *LBcluster) ReconcileAll(ctx context.Context, logger zerolog.Logger) error {
 	logger.Info().Msgf("Building LB Cluster %s and DNS", l.Cluster.ClusterInfo.Name)
 
@@ -75,9 +49,25 @@ func (l *LBcluster) ReconcileAll(ctx context.Context, logger zerolog.Logger) err
 	}
 
 	var (
-		dynamic    = nodepools.WithRetained(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), l.Retained)
-		builder    = l.builder()
-		dnsBuilder = l.dnsBuilder()
+		dynamic = nodepools.WithRetained(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), l.Retained)
+		builder = cluster_builder.ClusterBuilder{
+			ClusterName:   l.Cluster.ClusterInfo.Name,
+			ClusterHash:   l.Cluster.ClusterInfo.Hash,
+			ClusterId:     l.Cluster.ClusterInfo.Id(),
+			InputManifest: l.ProjectName,
+			Type:          cluster_builder.LoadbalancerCluster,
+			LBInfo: cluster_builder.LoadbalancerClusterInfo{
+				Roles: l.Cluster.Roles,
+			},
+			SpawnProcessLimit: l.SpawnProcessLimit,
+		}
+		dnsBuilder = cluster_builder.DnsBuilder{
+			ClusterName:       l.Cluster.ClusterInfo.Name,
+			ClusterHash:       l.Cluster.ClusterInfo.Hash,
+			ClusterId:         l.Cluster.ClusterInfo.Id(),
+			InputManifest:     l.ProjectName,
+			SpawnProcessLimit: l.SpawnProcessLimit,
+		}
 	)
 
 	if err := builder.Init(logger, dynamic); err != nil {
@@ -124,8 +114,24 @@ func (l *LBcluster) DestroyAll(ctx context.Context, logger zerolog.Logger, s3 st
 	var (
 		nodeIPs  = nodepools.PublicEndpoints(l.Cluster.ClusterInfo.NodePools)
 		dynamic  = nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools)
-		lbuilder = l.builder()
-		dbuilder = l.dnsBuilder()
+		lbuilder = cluster_builder.ClusterBuilder{
+			ClusterName:   l.Cluster.ClusterInfo.Name,
+			ClusterHash:   l.Cluster.ClusterInfo.Hash,
+			ClusterId:     l.Cluster.ClusterInfo.Id(),
+			InputManifest: l.ProjectName,
+			Type:          cluster_builder.LoadbalancerCluster,
+			LBInfo: cluster_builder.LoadbalancerClusterInfo{
+				Roles: l.Cluster.Roles,
+			},
+			SpawnProcessLimit: l.SpawnProcessLimit,
+		}
+		dbuilder = cluster_builder.DnsBuilder{
+			ClusterName:       l.Cluster.ClusterInfo.Name,
+			ClusterHash:       l.Cluster.ClusterInfo.Hash,
+			ClusterId:         l.Cluster.ClusterInfo.Id(),
+			InputManifest:     l.ProjectName,
+			SpawnProcessLimit: l.SpawnProcessLimit,
+		}
 	)
 
 	// Exclude nodes with no IP's, as those are nodes that were not successfully built.
@@ -237,7 +243,17 @@ func (l *LBcluster) DestroyAll(ctx context.Context, logger zerolog.Logger, s3 st
 
 // ReconcileCommon reconciles common infrastructure for all of the nodepools of the cluster.
 func (l *LBcluster) ReconcileCommon(_ context.Context, logger zerolog.Logger) error {
-	builder := l.builder()
+	builder := cluster_builder.ClusterBuilder{
+		ClusterName:   l.Cluster.ClusterInfo.Name,
+		ClusterHash:   l.Cluster.ClusterInfo.Hash,
+		ClusterId:     l.Cluster.ClusterInfo.Id(),
+		InputManifest: l.ProjectName,
+		Type:          cluster_builder.LoadbalancerCluster,
+		LBInfo: cluster_builder.LoadbalancerClusterInfo{
+			Roles: l.Cluster.Roles,
+		},
+		SpawnProcessLimit: l.SpawnProcessLimit,
+	}
 
 	dynamic := nodepools.WithRetained(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), l.Retained)
 	if err := builder.Init(logger, dynamic); err != nil {
@@ -256,8 +272,18 @@ func (l *LBcluster) ReconcileCommon(_ context.Context, logger zerolog.Logger) er
 // replace existing resources, see [cluster_builder.ClusterBuilder.ReconcileCommonNoReplace].
 // The removed nodepools, which must no longer be part of the cluster, are only used for
 // generating their providers so that common infrastructure no longer used can be destroyed.
-func (l *LBcluster) ReconcileCommonNoReplace(_ context.Context, logger zerolog.Logger, added, removed []*spec.NodePool) error {
-	builder := l.builder()
+func (l *LBcluster) ReconcileCommonNoReplace(logger zerolog.Logger, added, removed []*spec.NodePool) error {
+	builder := cluster_builder.ClusterBuilder{
+		ClusterName:   l.Cluster.ClusterInfo.Name,
+		ClusterHash:   l.Cluster.ClusterInfo.Hash,
+		ClusterId:     l.Cluster.ClusterInfo.Id(),
+		InputManifest: l.ProjectName,
+		Type:          cluster_builder.LoadbalancerCluster,
+		LBInfo: cluster_builder.LoadbalancerClusterInfo{
+			Roles: l.Cluster.Roles,
+		},
+		SpawnProcessLimit: l.SpawnProcessLimit,
+	}
 
 	dynamic := append(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), nodepools.Dynamic(added)...)
 	dynamic = nodepools.WithRetained(dynamic, l.Retained)
@@ -272,29 +298,26 @@ func (l *LBcluster) ReconcileCommonNoReplace(_ context.Context, logger zerolog.L
 	return nil
 }
 
-// NodePools reconciles the state of the dynamic nodepools with the passed in names,
-// using the already existing common infrastructure, which is only read. Names that are
-// not dynamic nodepools of the loadbalancer, i.e. static nodepools, are skipped. The DNS
-// records are reconciled separately, see [LBcluster.Dns].
-func (l *LBcluster) NodePools(ctx context.Context, logger zerolog.Logger, names ...string) error {
-	if l.NodePoolConcurrencyLimit == 0 {
-		l.NodePoolConcurrencyLimit = DefaultNodePoolConcurrencyLimit
-	}
-
+// NodePool reconciles the state of the dynamic nodepool with the passed in name, reading the
+// already existing common infrastructure. A static nodepool is skipped; see [LBcluster.Dns] for DNS.
+func (l *LBcluster) NodePool(logger zerolog.Logger, name string) error {
 	dynamic := nodepools.WithRetained(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), l.Retained)
-
-	var handles []int
-	for _, name := range names {
-		if idx := nodepools.IndexByName(name, dynamic); idx >= 0 {
-			handles = append(handles, idx)
-		}
-	}
-
-	if len(handles) == 0 {
+	handle := nodepools.IndexByName(name, dynamic)
+	if handle < 0 {
 		return nil
 	}
 
-	builder := l.builder()
+	builder := cluster_builder.ClusterBuilder{
+		ClusterName:   l.Cluster.ClusterInfo.Name,
+		ClusterHash:   l.Cluster.ClusterInfo.Hash,
+		ClusterId:     l.Cluster.ClusterInfo.Id(),
+		InputManifest: l.ProjectName,
+		Type:          cluster_builder.LoadbalancerCluster,
+		LBInfo: cluster_builder.LoadbalancerClusterInfo{
+			Roles: l.Cluster.Roles,
+		},
+		SpawnProcessLimit: l.SpawnProcessLimit,
+	}
 
 	if err := builder.Init(logger, dynamic); err != nil {
 		return err
@@ -306,22 +329,21 @@ func (l *LBcluster) NodePools(ctx context.Context, logger zerolog.Logger, names 
 		return fmt.Errorf("failed to read latest common nodepool infrastructure output: %w", err)
 	}
 
-	group, _ /* ctx Currently not used */ := errgroup.WithContext(ctx)
-	group.SetLimit(l.NodePoolConcurrencyLimit)
-
-	for _, i := range handles {
-		group.Go(func() error { return builder.ReconcileNodePool(out, i) })
-	}
-
-	if err := group.Wait(); err != nil {
+	if err := builder.ReconcileNodePool(out, handle); err != nil {
 		return fmt.Errorf("failed to reconcile nodepools: %w", err)
 	}
 	return nil
 }
 
 // Dns reconciles the DNS records of the loadbalancer to point to all of its nodes.
-func (l *LBcluster) Dns(_ context.Context, logger zerolog.Logger) error {
-	dbuilder := l.dnsBuilder()
+func (l *LBcluster) Dns(logger zerolog.Logger) error {
+	dbuilder := cluster_builder.DnsBuilder{
+		ClusterName:       l.Cluster.ClusterInfo.Name,
+		ClusterHash:       l.Cluster.ClusterInfo.Hash,
+		ClusterId:         l.Cluster.ClusterInfo.Id(),
+		InputManifest:     l.ProjectName,
+		SpawnProcessLimit: l.SpawnProcessLimit,
+	}
 
 	nodeIPs := nodepools.PublicEndpoints(l.Cluster.ClusterInfo.NodePools)
 	if err := dbuilder.Init(logger, nodeIPs, l.Cluster.Dns); err != nil {
@@ -345,7 +367,17 @@ func (l *LBcluster) DestroyNodePoolOnly(ctx context.Context, logger zerolog.Logg
 	}
 
 	var (
-		builder              = l.builder()
+		builder = cluster_builder.ClusterBuilder{
+			ClusterName:   l.Cluster.ClusterInfo.Name,
+			ClusterHash:   l.Cluster.ClusterInfo.Hash,
+			ClusterId:     l.Cluster.ClusterInfo.Id(),
+			InputManifest: l.ProjectName,
+			Type:          cluster_builder.LoadbalancerCluster,
+			LBInfo: cluster_builder.LoadbalancerClusterInfo{
+				Roles: l.Cluster.Roles,
+			},
+			SpawnProcessLimit: l.SpawnProcessLimit,
+		}
 		nodepoolStateFileKey = store.ObjectKey(builder.InputManifest, cluster_builder.NodePoolStateKey(builder.ClusterId, deleted.Name))
 	)
 

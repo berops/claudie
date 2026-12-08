@@ -50,11 +50,6 @@ func NodeSSHUsername(n *spec.Node) string {
 	return u
 }
 
-type RegionNetwork struct {
-	Region          string
-	ExternalNetwork string
-}
-
 func DeleteByName(nodepools []*spec.NodePool, name string) []*spec.NodePool {
 	for i, np := range nodepools {
 		if np.Name == name {
@@ -123,53 +118,6 @@ func AppendDynamicNodes(dst *spec.NodePool, nodes []*spec.Node) {
 
 	dst.Nodes = append(dst.Nodes, nodes...)
 	dyn.Count += int32(len(nodes))
-}
-
-// Behaves exactly the same as [PartialCopyWithNodeFilter] just that the
-// passed in nodes are excluded from ones in the nodepool if present.
-func PartialCopyWithNodeExclusion(np *spec.NodePool, nodes []string) *spec.NodePool {
-	cp := &spec.NodePool{
-		Type:             nil,
-		Name:             np.Name,
-		Nodes:            []*spec.Node{},
-		IsControl:        np.IsControl,
-		Labels:           np.Labels,
-		Taints:           np.Taints,
-		Annotations:      np.Annotations,
-		SshPort:          np.SshPort,
-		ContainerdConfig: np.ContainerdConfig,
-	}
-
-	for _, n := range np.Nodes {
-		if !slices.Contains(nodes, n.Name) {
-			cp.Nodes = append(cp.Nodes, n)
-		}
-	}
-
-	// To avoid issues with possible node counts, deep clone the node type itself.
-	switch typ := np.Type.(type) {
-	case *spec.NodePool_DynamicNodePool:
-		d := proto.Clone(typ.DynamicNodePool).(*spec.DynamicNodePool)
-		d.Count = int32(len(cp.Nodes))
-		cp.Type = &spec.NodePool_DynamicNodePool{
-			DynamicNodePool: d,
-		}
-	case *spec.NodePool_StaticNodePool:
-		s := proto.Clone(typ.StaticNodePool).(*spec.StaticNodePool)
-		if s.NodeKeys == nil {
-			s.NodeKeys = make(map[string]string)
-		} else {
-			clear(s.NodeKeys)
-		}
-		for _, n := range cp.Nodes {
-			s.NodeKeys[n.Public] = np.GetStaticNodePool().NodeKeys[n.Public]
-		}
-		cp.Type = &spec.NodePool_StaticNodePool{
-			StaticNodePool: s,
-		}
-	}
-
-	return cp
 }
 
 // For each node in the nodepool that is found inside the passed in
@@ -397,29 +345,6 @@ func FindByName(nodePoolName string, nodePools []*spec.NodePool) *spec.NodePool 
 		}
 	}
 	return nil
-}
-
-// ExtractRegions will return a list of all regions used in list of nodepools
-func ExtractRegions(nodepools []*spec.DynamicNodePool) []string {
-	// create a set of region
-	set := make(map[string]struct{})
-	for _, nodepool := range nodepools {
-		set[nodepool.Region] = struct{}{}
-	}
-	return slices.Collect(maps.Keys(set))
-}
-
-// ExtractRegionNetwork will return a unique list of all regions with networks used in list of nodepools
-func ExtractRegionNetwork(nodepools []*spec.DynamicNodePool) []RegionNetwork {
-	set := make(map[RegionNetwork]struct{})
-	for _, nodepool := range nodepools {
-		key := RegionNetwork{
-			Region:          nodepool.Region,
-			ExternalNetwork: nodepool.ExternalNetworkName,
-		}
-		set[key] = struct{}{}
-	}
-	return slices.Collect(maps.Keys(set))
 }
 
 // ExtractDynamic returns slice of dynamic node pools.
@@ -682,17 +607,6 @@ func cloneWithoutNodes(np *spec.NodePool) *spec.NodePool {
 	np.Nodes = nil
 	out := proto.Clone(np).(*spec.NodePool)
 	np.Nodes = nodes
-	return out
-}
-
-// NodesNamed returns the nodes of the nodepool with a name in names, without copying them.
-func NodesNamed(np *spec.NodePool, names []string) []*spec.Node {
-	var out []*spec.Node
-	for _, n := range np.GetNodes() {
-		if slices.Contains(names, n.Name) {
-			out = append(out, n)
-		}
-	}
 	return out
 }
 

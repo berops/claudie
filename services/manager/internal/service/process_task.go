@@ -115,7 +115,11 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) (acknowledge boo
 				}
 				return
 			}
-			work.Result.Error = refusedResult(err)
+			// Running a non-terraformer stage again would most likely return the same result.
+			work.Result.Error = &spec.TaskResult_Error{
+				Kind:        spec.TaskResult_Error_FATAL,
+				Description: fmt.Sprintf("refused to merge the result of the stage: %v", err),
+			}
 		}
 	}
 
@@ -315,7 +319,7 @@ func processTaskWithError(
 			if work.Stage == store.Terraformer {
 				return retryRefusedStage(ctx, logger, im, cluster, stores, err)
 			}
-			cluster.State.Description += "\n" + refusedResult(err).Description
+			cluster.State.Description += "\n" + fmt.Sprintf("refused to merge the result of the stage: %v", err)
 		}
 	}
 
@@ -365,15 +369,6 @@ func retryRefusedStage(ctx context.Context, logger zerolog.Logger, im *store.Con
 		return false
 	}
 	return true
-}
-
-// refusedResult is the error failing a stage, other than a terraformer one, whose result the
-// manager refuses to merge, as running the stage again would most likely return the same result.
-func refusedResult(err error) *spec.TaskResult_Error {
-	return &spec.TaskResult_Error{
-		Kind:        spec.TaskResult_Error_FATAL,
-		Description: fmt.Sprintf("refused to merge the result of the stage: %v", err),
-	}
 }
 
 func advanceToNextStage(logger zerolog.Logger, state *store.ClusterState) error {

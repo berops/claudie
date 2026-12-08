@@ -576,10 +576,11 @@ func ConvertToGRPCWarmNodePoolBuffer(buffer []InfraNodePool) (map[string]*spec.I
 				Description: e.Task.Description,
 			}
 			if e.Task.Task != nil {
-				entry.Task.Task = new(spec.Task)
-				if err := proto.Unmarshal(e.Task.Task, entry.Task.Task); err != nil {
+				task, err := ConvertToGRPCTask(e.Task.Task)
+				if err != nil {
 					return nil, fmt.Errorf("failed to unmarshal task %q of warm nodepool buffer entry %q of cluster %q: %w", e.Task.Id, e.Nodepool, e.ClusterId, err)
 				}
+				entry.Task.Task = task
 			}
 		}
 		out[spec.WarmNodePoolBufferKey(entry.ClusterId, entry.GetNodepool().GetName())] = entry
@@ -591,7 +592,7 @@ func ConvertToGRPCWarmNodePoolBuffer(buffer []InfraNodePool) (map[string]*spec.I
 // warm nodepool buffer to the database representation, ordered by the keys of the entries.
 func ConvertFromGRPCWarmNodePoolBuffer(buffer map[string]*spec.InfraNodePool) ([]InfraNodePool, error) {
 	marshaller := proto.MarshalOptions{Deterministic: true}
-	out := make([]InfraNodePool, 0, len(buffer))
+	var out []InfraNodePool
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
 		e := buffer[key]
 		entry := InfraNodePool{
@@ -618,7 +619,7 @@ func ConvertFromGRPCWarmNodePoolBuffer(buffer map[string]*spec.InfraNodePool) ([
 				Description: t.GetDescription(),
 			}
 			if task := t.GetTask(); task != nil {
-				b, err := marshaller.Marshal(task)
+				b, err := ConvertFromGRPCTask(task)
 				if err != nil {
 					return nil, fmt.Errorf("failed to marshal task of warm nodepool buffer entry %q: %w", key, err)
 				}
@@ -626,9 +627,6 @@ func ConvertFromGRPCWarmNodePoolBuffer(buffer map[string]*spec.InfraNodePool) ([
 			}
 		}
 		out = append(out, entry)
-	}
-	if len(out) == 0 {
-		return nil, nil
 	}
 	return out, nil
 }

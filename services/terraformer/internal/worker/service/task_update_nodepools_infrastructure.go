@@ -9,7 +9,6 @@ import (
 	"github.com/berops/claudie/services/terraformer/internal/worker/service/internal/kubernetes"
 	"github.com/berops/claudie/services/terraformer/internal/worker/service/internal/loadbalancer"
 	"github.com/rs/zerolog"
-
 	"golang.org/x/sync/semaphore"
 )
 
@@ -68,7 +67,6 @@ func addKubernetesNodes(
 	logger.Info().Msg("Adding kubernetes Nodes")
 
 	var (
-		ctx     = context.Background()
 		k8s     = state.K8S
 		cluster = kubernetes.K8Scluster{
 			ProjectName:       projectName,
@@ -122,7 +120,7 @@ func addKubernetesNodes(
 		return
 	}
 
-	if err := cluster.NodePools(ctx, logger, target); err != nil {
+	if err := cluster.NodePool(logger, target); err != nil {
 		logger.Err(err).Msgf("Failed to reconcile new nodes for nodepool %q", target)
 		tracker.Diagnostics.Push(err)
 		// since there currently is no mechanism for tracking partial changes out
@@ -168,7 +166,7 @@ func deleteKubernetesNodes(
 
 	switch kind := del.Kind.(type) {
 	case *spec.Update_DeletedK8SNodes_Partial_:
-		if err := cluster.NodePools(ctx, logger, kind.Partial.Nodepool); err != nil {
+		if err := cluster.NodePool(logger, kind.Partial.Nodepool); err != nil {
 			logger.Err(err).Msgf("Failed to destroy infrastructure for removed nodes of nodepool %q", kind.Partial.Nodepool)
 			tracker.Diagnostics.Push(err)
 			return
@@ -215,7 +213,6 @@ func addLoadBalancerNodes(
 	}
 
 	var (
-		ctx     = context.Background()
 		current = state.LoadBalancers[idx]
 		lb      = loadbalancer.LBcluster{
 			ProjectName:       projectName,
@@ -257,7 +254,7 @@ func addLoadBalancerNodes(
 		return
 	}
 
-	if err := lb.NodePools(ctx, logger, target); err != nil {
+	if err := lb.NodePool(logger, target); err != nil {
 		logger.Err(err).Msgf("Failed to reconcile new nodes for nodepool %q", target)
 		tracker.Diagnostics.Push(err)
 		// since there currently is no mechanism for tracking partial changes out
@@ -306,7 +303,7 @@ func deletedLoadBalancerNodes(
 
 	switch kind := del.Kind.(type) {
 	case *spec.Update_DeletedLoadBalancerNodes_Partial_:
-		if err := lb.NodePools(ctx, logger, kind.Partial.Nodepool); err != nil {
+		if err := lb.NodePool(logger, kind.Partial.Nodepool); err != nil {
 			logger.Err(err).Msgf("Failed to destroy infrastructure for removed nodes of nodepool %q", kind.Partial.Nodepool)
 			tracker.Diagnostics.Push(err)
 			return

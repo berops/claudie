@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/berops/claudie/internal/fileutils"
 	"github.com/berops/claudie/internal/hash"
@@ -43,10 +42,7 @@ func CommitProxyEnvs(
 	state := update.Update.State
 	clusterId := state.K8S.ClusterInfo.Id()
 
-	// as the slice may be modified make a shallow copy of it,
-	// while still allowing changes to be propagated back to the
-	// state, if any.
-	nps := slices.Clone(state.K8S.ClusterInfo.NodePools)
+	nps := state.K8S.ClusterInfo.NodePools
 
 	// On addition, the joining nodes only get their services restarted, as they are not in the cluster yet.
 	var joining []*spec.NodePool

@@ -20,6 +20,7 @@ package commoninfra
 import (
 	"cmp"
 	"iter"
+	"maps"
 	"slices"
 
 	"github.com/berops/claudie/internal/extemplates/extofu"
@@ -79,11 +80,7 @@ func GroupNodePools(nps []*spec.NodePool) iter.Seq2[Group, []*spec.NodePool] {
 		groups[g] = append(groups[g], np)
 	}
 
-	keys := make([]Group, 0, len(groups))
-	for g := range groups {
-		keys = append(keys, g)
-	}
-	slices.SortFunc(keys, func(a, b Group) int {
+	keys := slices.SortedFunc(maps.Keys(groups), func(a, b Group) int {
 		return cmp.Or(
 			cmp.Compare(a.SpecName, b.SpecName),
 			cmp.Compare(a.TemplatesPath, b.TemplatesPath),

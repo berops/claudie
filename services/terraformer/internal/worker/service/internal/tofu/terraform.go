@@ -129,30 +129,7 @@ func (t *Terraform) Apply() error {
 		fmt.Sprintf("--parallelism=%v", t.Parallelism),
 	}
 
-	//nolint
-	cmd := exec.Command("tofu", args...)
-	cmd.Dir = t.Directory
-	cmd.Stdout = t.Stdout
-	cmd.Stderr = t.Stderr
-
-	if err := cmd.Run(); err != nil {
-		command := fmt.Sprintf("tofu %s", strings.Join(args, " "))
-
-		log.Warn().Msgf("Error encountered while executing %s from %s: %v", cmd, t.Directory, err)
-
-		retryCmd := comm.Cmd{
-			Command: command,
-			Dir:     t.Directory,
-			Stdout:  cmd.Stdout,
-			Stderr:  cmd.Stderr,
-		}
-
-		if err := retryCmd.RetryCommand(maxTfCommandRetryCount); err != nil {
-			return fmt.Errorf("failed to execute cmd: %s: %w", retryCmd.Command, err)
-		}
-	}
-
-	return nil
+	return t.runRetried(args)
 }
 
 func (t *Terraform) Destroy() error {
@@ -172,30 +149,7 @@ func (t *Terraform) Destroy() error {
 		fmt.Sprintf("--parallelism=%v", t.Parallelism),
 	}
 
-	//nolint
-	cmd := exec.Command("tofu", args...)
-	cmd.Dir = t.Directory
-	cmd.Stdout = t.Stdout
-	cmd.Stderr = t.Stderr
-
-	if err := cmd.Run(); err != nil {
-		command := fmt.Sprintf("tofu %s", strings.Join(args, " "))
-
-		log.Warn().Msgf("Error encountered while executing %s from %s: %v", cmd, t.Directory, err)
-
-		retryCmd := comm.Cmd{
-			Command: command,
-			Dir:     t.Directory,
-			Stdout:  cmd.Stdout,
-			Stderr:  cmd.Stderr,
-		}
-
-		if err := retryCmd.RetryCommand(maxTfCommandRetryCount); err != nil {
-			return fmt.Errorf("failed to execute cmd: %s: %w", retryCmd.Command, err)
-		}
-	}
-
-	return nil
+	return t.runRetried(args)
 }
 
 // Plan creates an execution plan saved to planFile inside the [Terraform.Directory]
@@ -218,27 +172,8 @@ func (t *Terraform) Plan(planFile string) (map[string][]string, error) {
 		fmt.Sprintf("--parallelism=%v", t.Parallelism),
 	}
 
-	//nolint
-	cmd := exec.Command("tofu", args...)
-	cmd.Dir = t.Directory
-	cmd.Stdout = t.Stdout
-	cmd.Stderr = t.Stderr
-
-	if err := cmd.Run(); err != nil {
-		command := fmt.Sprintf("tofu %s", strings.Join(args, " "))
-
-		log.Warn().Msgf("Error encountered while executing %s from %s: %v", cmd, t.Directory, err)
-
-		retryCmd := comm.Cmd{
-			Command: command,
-			Dir:     t.Directory,
-			Stdout:  cmd.Stdout,
-			Stderr:  cmd.Stderr,
-		}
-
-		if err := retryCmd.RetryCommand(maxTfCommandRetryCount); err != nil {
-			return nil, fmt.Errorf("failed to execute cmd: %s: %w", retryCmd.Command, err)
-		}
+	if err := t.runRetried(args); err != nil {
+		return nil, err
 	}
 
 	//nolint
@@ -374,4 +309,31 @@ func (t *Terraform) OutputAll() (map[string]any, error) {
 		values[name] = output.Value
 	}
 	return values, nil
+}
+
+// runRetried runs tofu with the args in the directory, retrying it on failure.
+func (t *Terraform) runRetried(args []string) error {
+	//nolint
+	cmd := exec.Command("tofu", args...)
+	cmd.Dir = t.Directory
+	cmd.Stdout = t.Stdout
+	cmd.Stderr = t.Stderr
+
+	if err := cmd.Run(); err != nil {
+		command := fmt.Sprintf("tofu %s", strings.Join(args, " "))
+
+		log.Warn().Msgf("Error encountered while executing %s from %s: %v", cmd, t.Directory, err)
+
+		retryCmd := comm.Cmd{
+			Command: command,
+			Dir:     t.Directory,
+			Stdout:  cmd.Stdout,
+			Stderr:  cmd.Stderr,
+		}
+
+		if err := retryCmd.RetryCommand(maxTfCommandRetryCount); err != nil {
+			return fmt.Errorf("failed to execute cmd: %s: %w", retryCmd.Command, err)
+		}
+	}
+	return nil
 }

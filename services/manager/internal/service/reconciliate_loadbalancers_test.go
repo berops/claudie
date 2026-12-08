@@ -25,10 +25,6 @@ func loadBalancerNodeNames(state *spec.Clusters, nodepool string) []string {
 	return nodepools.NodeNames(nodepools.FindByName(nodepool, state.LoadBalancers.Clusters[0].ClusterInfo.NodePools).GetNodes())
 }
 
-func stageIndex(te *spec.TaskEvent, is func(*spec.Stage) bool) int {
-	return slices.IndexFunc(te.GetPipeline(), is)
-}
-
 func isEnvoyStage(s *spec.Stage) bool {
 	return slices.ContainsFunc(s.GetAnsibler().GetSubPasses(), func(p *spec.StageAnsibler_SubPass) bool {
 		return p.Kind == spec.StageAnsibler_RECONCILE_LOADBALANCERS
@@ -67,22 +63,14 @@ func TestScheduleDeletionLoadBalancerNodePoolsDrainsWholeNodePools(t *testing.T)
 		t.Fatalf("nodepool the drain removes = %q with %d nodes, want lbq with 1 node", got.GetName(), len(got.GetNodes()))
 	}
 	state, _ := drain.Task.MutableClusters()
-	if got := nodePoolNamesOf(state.LoadBalancers.Clusters[0].ClusterInfo.NodePools); !slices.Equal(got, []string{"lbp"}) {
+	if got := helperNodepoolNames(state.LoadBalancers.Clusters[0].ClusterInfo); !slices.Equal(got, []string{"lbp"}) {
 		t.Fatalf("nodepools of the loadbalancer in the drain state = %v, want [lbp]", got)
 	}
 }
 
-func nodePoolNamesOf(nps []*spec.NodePool) []string {
-	var out []string
-	for _, np := range nps {
-		out = append(out, np.Name)
-	}
-	return out
-}
-
 func TestScheduleAdditionLoadBalancerNodePoolsPointsTheDnsToBuiltNodesAfterEnvoy(t *testing.T) {
 	current, cid := loadBalancerState(withCount(bufferNodePool("lbp", "lbp-1")))
-	desired, did := loadBalancerState(withPublic(withCount(bufferNodePool("lbp", "lbp-1", "lbp-2")), builtPublic))
+	desired, did := loadBalancerState(withPublic(withCount(bufferNodePool("lbp", "lbp-1", "lbp-2"))))
 	diff := NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{"lbp": {"lbp-2"}}}
 
 	join := ScheduleAdditionLoadBalancerNodePools(current, desired, cid, did, &diff, LoadBalancerNodePoolsOptions{Built: true})
@@ -96,7 +84,7 @@ func TestScheduleAdditionLoadBalancerNodePoolsPointsTheDnsToBuiltNodesAfterEnvoy
 	if got, want := terraformerPasses(join), []spec.StageTerraformer_SubPassKind{spec.StageTerraformer_UPDATE_DNS}; !slices.Equal(got, want) {
 		t.Fatalf("terraformer passes of the join = %v, want %v", got, want)
 	}
-	if envoy, dns := stageIndex(join, isEnvoyStage), stageIndex(join, isDnsStage); envoy < 0 || dns < envoy {
+	if envoy, dns := slices.IndexFunc(join.GetPipeline(), isEnvoyStage), slices.IndexFunc(join.GetPipeline(), isDnsStage); envoy < 0 || dns < envoy {
 		t.Fatalf("stage pointing the DNS = %d, envoy stage = %d, want the DNS after envoy", dns, envoy)
 	}
 }

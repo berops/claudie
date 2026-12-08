@@ -1,8 +1,6 @@
 package service
 
 import (
-	"context"
-
 	"github.com/berops/claudie/internal/clusters"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/berops/claudie/services/terraformer/internal/worker/service/internal/loadbalancer"
@@ -43,7 +41,7 @@ func reconcileDns(
 	}
 
 	logger = logger.With().Str("cluster", lb.Id()).Logger()
-	if err := lb.Dns(context.Background(), logger); err != nil {
+	if err := lb.Dns(logger); err != nil {
 		logger.Err(err).Msg("Failed to reconcile DNS records")
 		tracker.Diagnostics.Push(err)
 		return

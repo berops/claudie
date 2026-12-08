@@ -8,7 +8,6 @@ import (
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/berops/claudie/services/terraformer/internal/worker/service/internal/loadbalancer"
 	"github.com/rs/zerolog"
-
 	"golang.org/x/sync/semaphore"
 )
 

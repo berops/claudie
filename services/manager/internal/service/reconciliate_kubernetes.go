@@ -84,8 +84,7 @@ func ScheduleJoinsInNodePools(
 	opts K8sNodeAdditionOptions,
 ) *spec.TaskEvent {
 	desiredNodePools := desired.K8S.ClusterInfo.NodePools
-	names := slices.Sorted(maps.Keys(diff.Added))
-	names = append(names, slices.Sorted(maps.Keys(diff.PartiallyAdded))...)
+	names := addedNodePoolNames(diff)
 	slices.SortStableFunc(names, func(a, b string) int {
 		ca, cb := nodepools.FindByName(a, desiredNodePools).GetIsControl(), nodepools.FindByName(b, desiredNodePools).GetIsControl()
 		switch {
@@ -102,38 +101,65 @@ func ScheduleJoinsInNodePools(
 
 	for _, np := range names {
 		src := nodepools.FindByName(np, desiredNodePools)
-		added, isNew := diff.Added[np]
-		if !isNew {
-			added = diff.PartiallyAdded[np]
-		}
-
 		if staleBuild(current, buffer[spec.WarmNodePoolBufferKey(k8sID, np)], src) {
 			continue
 		}
-		built := nodepools.BuiltNodeNames(src, added)
-		empty := isNew && len(src.GetNodes()) == 0 && hasCommonInfra(buffer, current, k8sID, src) && !heldForTeardown(buffer, k8sID, src)
-		if len(built) == 0 && !empty {
+		built, isNew, joins := joinableNodes(buffer, current, k8sID, np, src, diff)
+		if !joins {
 			continue
 		}
-
 		joining := proto.Clone(desired).(*spec.Clusters)
-		sub := NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{np: built}}
-		if isNew {
-			nodepools.KeepNodes(nodepools.FindByName(np, joining.K8S.ClusterInfo.NodePools), built)
-			sub = NodePoolsDiffResult{Added: NodePoolsViewType{np: built}}
-		}
+		sub := joinDiff(joining.K8S.ClusterInfo.NodePools, np, built, isNew)
 		return ScheduleAdditionsInNodePools(current, joining, &sub, opts)
 	}
 
+	if src := nodePoolToRegister(buffer, current, k8sID, names, desiredNodePools, diff); src != nil {
+		return ScheduleRegisterNodePool(current, src)
+	}
+	return nil
+}
+
+// addedNodePoolNames returns the names of the nodepools the diff adds nodes to, those it adds
+// first, each sorted.
+func addedNodePoolNames(diff *NodePoolsDiffResult) []string {
+	return append(slices.Sorted(maps.Keys(diff.Added)), slices.Sorted(maps.Keys(diff.PartiallyAdded))...)
+}
+
+// joinableNodes returns the added nodes of the nodepool the buffer built, whether the diff adds
+// the nodepool, and whether anything joins: built nodes, or the added nodepool without nodes
+// whose common infrastructure exists.
+func joinableNodes(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID, np string, src *spec.NodePool, diff *NodePoolsDiffResult) (built []string, isNew, joins bool) {
+	added, isNew := diff.Added[np]
+	if !isNew {
+		added = diff.PartiallyAdded[np]
+	}
+	built = nodepools.BuiltNodeNames(src, added)
+	empty := isNew && len(src.GetNodes()) == 0 && hasCommonInfra(buffer, current, clusterID, src) && !heldForTeardown(buffer, clusterID, src)
+	return built, isNew, len(built) > 0 || empty
+}
+
+// joinDiff returns the diff joining the built nodes of the nodepool, which, if the nodepool is
+// added, are the only nodes kept in the nodepool of the joining nodepools.
+func joinDiff(joining []*spec.NodePool, np string, built []string, isNew bool) NodePoolsDiffResult {
+	if !isNew {
+		return NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{np: built}}
+	}
+	nodepools.KeepNodes(nodepools.FindByName(np, joining), built)
+	return NodePoolsDiffResult{Added: NodePoolsViewType{np: built}}
+}
+
+// nodePoolToRegister returns the first added dynamic nodepool of the names whose common
+// infrastructure neither exists nor is held for teardown.
+func nodePoolToRegister(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID string, names []string, desired []*spec.NodePool, diff *NodePoolsDiffResult) *spec.NodePool {
 	for _, np := range names {
-		src := nodepools.FindByName(np, desiredNodePools)
+		src := nodepools.FindByName(np, desired)
 		if _, isNew := diff.Added[np]; !isNew || src.GetDynamicNodePool() == nil {
 			continue
 		}
-		if hasCommonInfra(buffer, current, k8sID, src) || heldForTeardown(buffer, k8sID, src) {
+		if hasCommonInfra(buffer, current, clusterID, src) || heldForTeardown(buffer, clusterID, src) {
 			continue
 		}
-		return ScheduleRegisterNodePool(current, src)
+		return src
 	}
 	return nil
 }

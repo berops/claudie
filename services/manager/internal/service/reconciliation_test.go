@@ -271,16 +271,10 @@ func clearedDeletion() *spec.ClusterState {
 }
 
 func TestReconciliateCreatesClusterAfterDeletionClearedEverything(t *testing.T) {
-	control := dynamicNodePool(awsProvider("access", "secret"))
-	control.Name, control.IsControl = "ctrl", true
-	control.Nodes = []*spec.Node{{Name: "ctrl-01"}}
-	desired := &spec.Clusters{
-		K8S: &spec.K8Scluster{
-			ClusterInfo:       &spec.ClusterInfo{Name: "sim", Hash: "abcdefg", NodePools: []*spec.NodePool{control}},
-			InstallationProxy: &spec.InstallationProxy{Mode: "default"},
-		},
-		LoadBalancers: &spec.LoadBalancers{},
-	}
+	control := bufferNodePool("ctrl", "ctrl-01")
+	control.IsControl = true
+	desired := bufferState(control)
+	desired.K8S.InstallationProxy = &spec.InstallationProxy{Mode: "default"}
 	pending := &spec.Config{Name: "sim", Clusters: map[string]*spec.ClusterState{"sim": clearedDeletion()}}
 
 	reconciliate(pending, map[string]*spec.Clusters{"sim": desired})

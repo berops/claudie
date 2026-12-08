@@ -74,6 +74,14 @@ func drainedWorkNodes(current *spec.Clusters, nodes ...string) map[string]*spec.
 	return buffer
 }
 
+// drainedWholeNodePool returns a buffer holding the whole nodepool drained from the draining state.
+func drainedWholeNodePool(draining, drained *spec.Clusters, nodepool string) map[string]*spec.InfraNodePool {
+	buffer := make(map[string]*spec.InfraNodePool)
+	recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWholeNodePool(draining, nodepool)})
+	releaseCommitted(buffer, kDeleteWholeNodePool(draining, nodepool), drained, true)
+	return buffer
+}
+
 func addWorkNodes(u *spec.Update) {
 	u.Delta = &spec.Update_TfAddK8SNodes{TfAddK8SNodes: &spec.Update_TerraformerAddK8SNodes{
 		Kind: &spec.Update_TerraformerAddK8SNodes_Existing_{Existing: &spec.Update_TerraformerAddK8SNodes_Existing{Nodepool: "work"}},
@@ -100,10 +108,6 @@ func isOutside(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string
 
 func retainedNodeNames(retained map[string]*spec.Update_RetainedNodes, clusterID, nodepool string) []string {
 	return nodepools.NodeNames(nodepools.FindByName(nodepool, retained[clusterID].GetNodepools()).GetNodes())
-}
-
-func nodePoolNames(c *spec.Clusters) []string {
-	return nodePoolNamesOf(c.K8S.ClusterInfo.NodePools)
 }
 
 func TestRecordInFlightRecordsTheWholeChain(t *testing.T) {
@@ -175,14 +179,12 @@ func TestCompleteInfraTaskKeepsTheNodePoolWhileOnlyItUsesItsCommonInfra(t *testi
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			draining := bufferState(append(slices.Clone(tt.current.K8S.ClusterInfo.NodePools), bufferNodePool("far", "far-1"))...)
-			buffer := make(map[string]*spec.InfraNodePool)
-			recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWholeNodePool(draining, "far")})
-			releaseCommitted(buffer, kDeleteWholeNodePool(draining, "far"), tt.current, true)
+			buffer := drainedWholeNodePool(draining, tt.current, "far")
 			key := spec.WarmNodePoolBufferKey(tt.current.K8S.ClusterInfo.Id(), "far")
 
 			scheduleInfraTasks(buffer, tt.current, tt.current, nil, nil)
-			if got := buffer[key].GetTask().GetTask().GetUpdate().GetDeletedK8SNodes().GetWhole(); got == nil {
-				t.Fatalf("infra task destroying the whole nodepool far = nil, want a whole deletion")
+			if !destroysWhole(buffer, tt.current.K8S.ClusterInfo.Id(), "far") {
+				t.Fatalf("nodepool far destroyed as a whole = false, want true")
 			}
 			_ = completeInfraTask(buffer, key, tt.current, new(spec.TaskResult))
 			if got := buffer[key].GetPhase() == phaseRemoving; got != tt.wantRemoving {
@@ -223,8 +225,8 @@ func TestFailedInfraTaskIsScheduledAgain(t *testing.T) {
 	failed := buffer[key].Task.Id
 
 	failInfraTask(buffer, key, "simulated")
-	if !infraTasksFailed(buffer) {
-		t.Fatalf("failed infra task: infraTasksFailed = false, want true")
+	if !hasInfraTaskIn(buffer, spec.Workflow_ERROR) {
+		t.Fatalf("failed infra task: hasInfraTaskIn(ERROR) = false, want true")
 	}
 	destroy := &spec.TaskEvent{Pipeline: []*spec.Stage{terraformerStage(spec.StageTerraformer_DESTROY_INFRASTRUCTURE)}}
 	if waitsForBuffer(buffer, destroy) {
@@ -310,13 +312,13 @@ func TestWithOutsideNodePoolsMergesOnlyMissingNodePools(t *testing.T) {
 	recordInFlight(buffer, &spec.TaskEvent{Task: addNodePool(current, bufferNodePool("work", "work-1"))})
 
 	merged := withOutsideNodePools(current, buffer)
-	if got, want := nodePoolNames(merged), []string{"work", "far"}; !slices.Equal(got, want) {
+	if got, want := helperNodepoolNames(merged.K8S.ClusterInfo), []string{"work", "far"}; !slices.Equal(got, want) {
 		t.Fatalf("nodepools with the outside ones merged = %v, want %v", got, want)
 	}
 	if got := len(nodepools.FindByName("far", merged.K8S.ClusterInfo.NodePools).GetNodes()); got != 0 {
 		t.Fatalf("nodes of the merged outside nodepool far = %d, want 0", got)
 	}
-	if got, want := nodePoolNames(current), []string{"work"}; !slices.Equal(got, want) {
+	if got, want := helperNodepoolNames(current.K8S.ClusterInfo), []string{"work"}; !slices.Equal(got, want) {
 		t.Fatalf("nodepools of the passed in state = %v, want %v unchanged", got, want)
 	}
 }
@@ -372,7 +374,7 @@ func TestWithoutCarriedNodePoolsDropsOnlyEmptyNodePoolsTheTaskCarries(t *testing
 
 	withoutCarriedNodePools(committing, current, addNodePool(current, bufferNodePool("added")).GetUpdate())
 
-	if got, want := nodePoolNames(committing), []string{"work", "autoscaled", "added", "built"}; !slices.Equal(got, want) {
+	if got, want := helperNodepoolNames(committing.K8S.ClusterInfo), []string{"work", "autoscaled", "added", "built"}; !slices.Equal(got, want) {
 		t.Fatalf("nodepools committed = %v, want %v", got, want)
 	}
 }

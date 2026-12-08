@@ -1846,7 +1846,6 @@ type Update struct {
 	//	*Update_TfReplaceDns
 	//	*Update_TfAddK8SNodes
 	//	*Update_TfAddLoadBalancerRoles
-	//	*Update_TfDeleteLoadBalancerNodes
 	//	*Update_TfMoveNodePoolToAutoscaled
 	//	*Update_TfMoveNodePoolFromAutoscaled
 	//	*Update_TfReplaceRoleExternalSettings
@@ -1978,15 +1977,6 @@ func (x *Update) GetTfAddLoadBalancerRoles() *Update_TerraformerAddLoadBalancerR
 	if x != nil {
 		if x, ok := x.Delta.(*Update_TfAddLoadBalancerRoles); ok {
 			return x.TfAddLoadBalancerRoles
-		}
-	}
-	return nil
-}
-
-func (x *Update) GetTfDeleteLoadBalancerNodes() *Update_TerraformerDeleteLoadBalancerNodes {
-	if x != nil {
-		if x, ok := x.Delta.(*Update_TfDeleteLoadBalancerNodes); ok {
-			return x.TfDeleteLoadBalancerNodes
 		}
 	}
 	return nil
@@ -2289,10 +2279,6 @@ type Update_TfAddLoadBalancerRoles struct {
 	TfAddLoadBalancerRoles *Update_TerraformerAddLoadBalancerRoles `protobuf:"bytes,7,opt,name=tfAddLoadBalancerRoles,proto3,oneof"`
 }
 
-type Update_TfDeleteLoadBalancerNodes struct {
-	TfDeleteLoadBalancerNodes *Update_TerraformerDeleteLoadBalancerNodes `protobuf:"bytes,8,opt,name=tfDeleteLoadBalancerNodes,proto3,oneof"`
-}
-
 type Update_TfMoveNodePoolToAutoscaled struct {
 	TfMoveNodePoolToAutoscaled *Update_TerraformerMoveNodePoolToAutoscaled `protobuf:"bytes,9,opt,name=tfMoveNodePoolToAutoscaled,proto3,oneof"`
 }
@@ -2425,8 +2411,6 @@ func (*Update_TfReplaceDns) isUpdate_Delta() {}
 func (*Update_TfAddK8SNodes) isUpdate_Delta() {}
 
 func (*Update_TfAddLoadBalancerRoles) isUpdate_Delta() {}
-
-func (*Update_TfDeleteLoadBalancerNodes) isUpdate_Delta() {}
 
 func (*Update_TfMoveNodePoolToAutoscaled) isUpdate_Delta() {}
 
@@ -3353,101 +3337,6 @@ func (x *Update_AddedLoadBalancer) GetHandle() string {
 	return ""
 }
 
-// TerraformerDeleteLoadBalancerNodes is a message that is processed by the
-// Terraformer service and a result is send back to the Manager, it will consume
-// the message and further stages will only have a [DeletedLoadBalancerNodes]
-// message to process.
-//
-// Old, "current", state needs to only be present in the Terraformer stage and
-// all other services need to only see the changes after the deletion for
-// reconciliation which will already be present in the [State] of the [Update]
-// message.
-type Update_TerraformerDeleteLoadBalancerNodes struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Id of the loadbalancer.
-	Handle string `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`
-	// Whether the NodePool itself
-	// was deleted from the cluster.
-	// Meaning that all nodes of the
-	// nodepool were deleted.
-	WithNodePool bool `protobuf:"varint,2,opt,name=withNodePool,proto3" json:"withNodePool,omitempty"`
-	// Affected Nodepool.
-	Nodepool string `protobuf:"bytes,3,opt,name=nodepool,proto3" json:"nodepool,omitempty"`
-	// Nodes that were deleted.
-	Nodes []string `protobuf:"bytes,4,rep,name=nodes,proto3" json:"nodes,omitempty"`
-	// Unreachable infrastructure that is optionally set
-	// for the deletion process, in which presense, connecting
-	// to the unreachable infrastructure should be omitted.
-	Unreachable   *Unreachable `protobuf:"bytes,5,opt,name=unreachable,proto3,oneof" json:"unreachable,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Update_TerraformerDeleteLoadBalancerNodes) Reset() {
-	*x = Update_TerraformerDeleteLoadBalancerNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[42]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Update_TerraformerDeleteLoadBalancerNodes) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Update_TerraformerDeleteLoadBalancerNodes) ProtoMessage() {}
-
-func (x *Update_TerraformerDeleteLoadBalancerNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[42]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Update_TerraformerDeleteLoadBalancerNodes.ProtoReflect.Descriptor instead.
-func (*Update_TerraformerDeleteLoadBalancerNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 8}
-}
-
-func (x *Update_TerraformerDeleteLoadBalancerNodes) GetHandle() string {
-	if x != nil {
-		return x.Handle
-	}
-	return ""
-}
-
-func (x *Update_TerraformerDeleteLoadBalancerNodes) GetWithNodePool() bool {
-	if x != nil {
-		return x.WithNodePool
-	}
-	return false
-}
-
-func (x *Update_TerraformerDeleteLoadBalancerNodes) GetNodepool() string {
-	if x != nil {
-		return x.Nodepool
-	}
-	return ""
-}
-
-func (x *Update_TerraformerDeleteLoadBalancerNodes) GetNodes() []string {
-	if x != nil {
-		return x.Nodes
-	}
-	return nil
-}
-
-func (x *Update_TerraformerDeleteLoadBalancerNodes) GetUnreachable() *Unreachable {
-	if x != nil {
-		return x.Unreachable
-	}
-	return nil
-}
-
 type Update_DeletedLoadBalancerNodes struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Unreachable infrastructure that is optionally set
@@ -3467,7 +3356,7 @@ type Update_DeletedLoadBalancerNodes struct {
 
 func (x *Update_DeletedLoadBalancerNodes) Reset() {
 	*x = Update_DeletedLoadBalancerNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[43]
+	mi := &file_spec_manifest_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3479,7 +3368,7 @@ func (x *Update_DeletedLoadBalancerNodes) String() string {
 func (*Update_DeletedLoadBalancerNodes) ProtoMessage() {}
 
 func (x *Update_DeletedLoadBalancerNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[43]
+	mi := &file_spec_manifest_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3492,7 +3381,7 @@ func (x *Update_DeletedLoadBalancerNodes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_DeletedLoadBalancerNodes.ProtoReflect.Descriptor instead.
 func (*Update_DeletedLoadBalancerNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 9}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 8}
 }
 
 func (x *Update_DeletedLoadBalancerNodes) GetUnreachable() *Unreachable {
@@ -3573,7 +3462,7 @@ type Update_TerraformerAddLoadBalancerNodes struct {
 
 func (x *Update_TerraformerAddLoadBalancerNodes) Reset() {
 	*x = Update_TerraformerAddLoadBalancerNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[44]
+	mi := &file_spec_manifest_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3585,7 +3474,7 @@ func (x *Update_TerraformerAddLoadBalancerNodes) String() string {
 func (*Update_TerraformerAddLoadBalancerNodes) ProtoMessage() {}
 
 func (x *Update_TerraformerAddLoadBalancerNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[44]
+	mi := &file_spec_manifest_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3598,7 +3487,7 @@ func (x *Update_TerraformerAddLoadBalancerNodes) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use Update_TerraformerAddLoadBalancerNodes.ProtoReflect.Descriptor instead.
 func (*Update_TerraformerAddLoadBalancerNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 10}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 9}
 }
 
 func (x *Update_TerraformerAddLoadBalancerNodes) GetHandle() string {
@@ -3662,7 +3551,7 @@ type Update_AddedLoadBalancerNodes struct {
 
 func (x *Update_AddedLoadBalancerNodes) Reset() {
 	*x = Update_AddedLoadBalancerNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[45]
+	mi := &file_spec_manifest_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3674,7 +3563,7 @@ func (x *Update_AddedLoadBalancerNodes) String() string {
 func (*Update_AddedLoadBalancerNodes) ProtoMessage() {}
 
 func (x *Update_AddedLoadBalancerNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[45]
+	mi := &file_spec_manifest_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3687,7 +3576,7 @@ func (x *Update_AddedLoadBalancerNodes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_AddedLoadBalancerNodes.ProtoReflect.Descriptor instead.
 func (*Update_AddedLoadBalancerNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 11}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 10}
 }
 
 func (x *Update_AddedLoadBalancerNodes) GetHandle() string {
@@ -3730,7 +3619,7 @@ type Update_DeleteLoadBalancerRoles struct {
 
 func (x *Update_DeleteLoadBalancerRoles) Reset() {
 	*x = Update_DeleteLoadBalancerRoles{}
-	mi := &file_spec_manifest_proto_msgTypes[46]
+	mi := &file_spec_manifest_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3742,7 +3631,7 @@ func (x *Update_DeleteLoadBalancerRoles) String() string {
 func (*Update_DeleteLoadBalancerRoles) ProtoMessage() {}
 
 func (x *Update_DeleteLoadBalancerRoles) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[46]
+	mi := &file_spec_manifest_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3755,7 +3644,7 @@ func (x *Update_DeleteLoadBalancerRoles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_DeleteLoadBalancerRoles.ProtoReflect.Descriptor instead.
 func (*Update_DeleteLoadBalancerRoles) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 12}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 11}
 }
 
 func (x *Update_DeleteLoadBalancerRoles) GetHandle() string {
@@ -3790,7 +3679,7 @@ type Update_TerraformerAddLoadBalancerRoles struct {
 
 func (x *Update_TerraformerAddLoadBalancerRoles) Reset() {
 	*x = Update_TerraformerAddLoadBalancerRoles{}
-	mi := &file_spec_manifest_proto_msgTypes[47]
+	mi := &file_spec_manifest_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3802,7 +3691,7 @@ func (x *Update_TerraformerAddLoadBalancerRoles) String() string {
 func (*Update_TerraformerAddLoadBalancerRoles) ProtoMessage() {}
 
 func (x *Update_TerraformerAddLoadBalancerRoles) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[47]
+	mi := &file_spec_manifest_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3815,7 +3704,7 @@ func (x *Update_TerraformerAddLoadBalancerRoles) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use Update_TerraformerAddLoadBalancerRoles.ProtoReflect.Descriptor instead.
 func (*Update_TerraformerAddLoadBalancerRoles) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 13}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 12}
 }
 
 func (x *Update_TerraformerAddLoadBalancerRoles) GetHandle() string {
@@ -3842,7 +3731,7 @@ type Update_AddedLoadBalancerRoles struct {
 
 func (x *Update_AddedLoadBalancerRoles) Reset() {
 	*x = Update_AddedLoadBalancerRoles{}
-	mi := &file_spec_manifest_proto_msgTypes[48]
+	mi := &file_spec_manifest_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3854,7 +3743,7 @@ func (x *Update_AddedLoadBalancerRoles) String() string {
 func (*Update_AddedLoadBalancerRoles) ProtoMessage() {}
 
 func (x *Update_AddedLoadBalancerRoles) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[48]
+	mi := &file_spec_manifest_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3867,7 +3756,7 @@ func (x *Update_AddedLoadBalancerRoles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_AddedLoadBalancerRoles.ProtoReflect.Descriptor instead.
 func (*Update_AddedLoadBalancerRoles) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 14}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 13}
 }
 
 func (x *Update_AddedLoadBalancerRoles) GetHandle() string {
@@ -3910,7 +3799,7 @@ type Update_TerraformerReplaceDns struct {
 
 func (x *Update_TerraformerReplaceDns) Reset() {
 	*x = Update_TerraformerReplaceDns{}
-	mi := &file_spec_manifest_proto_msgTypes[49]
+	mi := &file_spec_manifest_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3922,7 +3811,7 @@ func (x *Update_TerraformerReplaceDns) String() string {
 func (*Update_TerraformerReplaceDns) ProtoMessage() {}
 
 func (x *Update_TerraformerReplaceDns) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[49]
+	mi := &file_spec_manifest_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3935,7 +3824,7 @@ func (x *Update_TerraformerReplaceDns) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_TerraformerReplaceDns.ProtoReflect.Descriptor instead.
 func (*Update_TerraformerReplaceDns) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 15}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 14}
 }
 
 func (x *Update_TerraformerReplaceDns) GetHandle() string {
@@ -3969,7 +3858,7 @@ type Update_ReplacedDns struct {
 
 func (x *Update_ReplacedDns) Reset() {
 	*x = Update_ReplacedDns{}
-	mi := &file_spec_manifest_proto_msgTypes[50]
+	mi := &file_spec_manifest_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3981,7 +3870,7 @@ func (x *Update_ReplacedDns) String() string {
 func (*Update_ReplacedDns) ProtoMessage() {}
 
 func (x *Update_ReplacedDns) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[50]
+	mi := &file_spec_manifest_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3994,7 +3883,7 @@ func (x *Update_ReplacedDns) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_ReplacedDns.ProtoReflect.Descriptor instead.
 func (*Update_ReplacedDns) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 16}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 15}
 }
 
 func (x *Update_ReplacedDns) GetHandle() string {
@@ -4026,7 +3915,7 @@ type Update_DeleteLoadBalancer struct {
 
 func (x *Update_DeleteLoadBalancer) Reset() {
 	*x = Update_DeleteLoadBalancer{}
-	mi := &file_spec_manifest_proto_msgTypes[51]
+	mi := &file_spec_manifest_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4038,7 +3927,7 @@ func (x *Update_DeleteLoadBalancer) String() string {
 func (*Update_DeleteLoadBalancer) ProtoMessage() {}
 
 func (x *Update_DeleteLoadBalancer) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[51]
+	mi := &file_spec_manifest_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4051,7 +3940,7 @@ func (x *Update_DeleteLoadBalancer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_DeleteLoadBalancer.ProtoReflect.Descriptor instead.
 func (*Update_DeleteLoadBalancer) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 17}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 16}
 }
 
 func (x *Update_DeleteLoadBalancer) GetHandle() string {
@@ -4081,7 +3970,7 @@ type Update_ApiEndpoint struct {
 
 func (x *Update_ApiEndpoint) Reset() {
 	*x = Update_ApiEndpoint{}
-	mi := &file_spec_manifest_proto_msgTypes[52]
+	mi := &file_spec_manifest_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4093,7 +3982,7 @@ func (x *Update_ApiEndpoint) String() string {
 func (*Update_ApiEndpoint) ProtoMessage() {}
 
 func (x *Update_ApiEndpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[52]
+	mi := &file_spec_manifest_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4106,7 +3995,7 @@ func (x *Update_ApiEndpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_ApiEndpoint.ProtoReflect.Descriptor instead.
 func (*Update_ApiEndpoint) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 18}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 17}
 }
 
 func (x *Update_ApiEndpoint) GetState() ApiEndpointChangeState {
@@ -4142,7 +4031,7 @@ type Update_K8SOnlyApiEndpoint struct {
 
 func (x *Update_K8SOnlyApiEndpoint) Reset() {
 	*x = Update_K8SOnlyApiEndpoint{}
-	mi := &file_spec_manifest_proto_msgTypes[53]
+	mi := &file_spec_manifest_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4154,7 +4043,7 @@ func (x *Update_K8SOnlyApiEndpoint) String() string {
 func (*Update_K8SOnlyApiEndpoint) ProtoMessage() {}
 
 func (x *Update_K8SOnlyApiEndpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[53]
+	mi := &file_spec_manifest_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4167,7 +4056,7 @@ func (x *Update_K8SOnlyApiEndpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_K8SOnlyApiEndpoint.ProtoReflect.Descriptor instead.
 func (*Update_K8SOnlyApiEndpoint) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 19}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 18}
 }
 
 func (x *Update_K8SOnlyApiEndpoint) GetNodepool() string {
@@ -4195,7 +4084,7 @@ type Update_ApiPortOnCluster struct {
 
 func (x *Update_ApiPortOnCluster) Reset() {
 	*x = Update_ApiPortOnCluster{}
-	mi := &file_spec_manifest_proto_msgTypes[54]
+	mi := &file_spec_manifest_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4207,7 +4096,7 @@ func (x *Update_ApiPortOnCluster) String() string {
 func (*Update_ApiPortOnCluster) ProtoMessage() {}
 
 func (x *Update_ApiPortOnCluster) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[54]
+	mi := &file_spec_manifest_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4220,7 +4109,7 @@ func (x *Update_ApiPortOnCluster) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_ApiPortOnCluster.ProtoReflect.Descriptor instead.
 func (*Update_ApiPortOnCluster) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 20}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 19}
 }
 
 func (x *Update_ApiPortOnCluster) GetOpen() bool {
@@ -4247,7 +4136,7 @@ type Update_AnsiblerReplaceProxySettings struct {
 
 func (x *Update_AnsiblerReplaceProxySettings) Reset() {
 	*x = Update_AnsiblerReplaceProxySettings{}
-	mi := &file_spec_manifest_proto_msgTypes[55]
+	mi := &file_spec_manifest_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4259,7 +4148,7 @@ func (x *Update_AnsiblerReplaceProxySettings) String() string {
 func (*Update_AnsiblerReplaceProxySettings) ProtoMessage() {}
 
 func (x *Update_AnsiblerReplaceProxySettings) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[55]
+	mi := &file_spec_manifest_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4272,7 +4161,7 @@ func (x *Update_AnsiblerReplaceProxySettings) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use Update_AnsiblerReplaceProxySettings.ProtoReflect.Descriptor instead.
 func (*Update_AnsiblerReplaceProxySettings) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 21}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 20}
 }
 
 func (x *Update_AnsiblerReplaceProxySettings) GetProxy() *InstallationProxy {
@@ -4290,7 +4179,7 @@ type Update_ReplacedProxySettings struct {
 
 func (x *Update_ReplacedProxySettings) Reset() {
 	*x = Update_ReplacedProxySettings{}
-	mi := &file_spec_manifest_proto_msgTypes[56]
+	mi := &file_spec_manifest_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4302,7 +4191,7 @@ func (x *Update_ReplacedProxySettings) String() string {
 func (*Update_ReplacedProxySettings) ProtoMessage() {}
 
 func (x *Update_ReplacedProxySettings) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[56]
+	mi := &file_spec_manifest_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4315,7 +4204,7 @@ func (x *Update_ReplacedProxySettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_ReplacedProxySettings.ProtoReflect.Descriptor instead.
 func (*Update_ReplacedProxySettings) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 22}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 21}
 }
 
 type Update_TerraformerReplaceRoleExternalSettings struct {
@@ -4332,7 +4221,7 @@ type Update_TerraformerReplaceRoleExternalSettings struct {
 
 func (x *Update_TerraformerReplaceRoleExternalSettings) Reset() {
 	*x = Update_TerraformerReplaceRoleExternalSettings{}
-	mi := &file_spec_manifest_proto_msgTypes[57]
+	mi := &file_spec_manifest_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4344,7 +4233,7 @@ func (x *Update_TerraformerReplaceRoleExternalSettings) String() string {
 func (*Update_TerraformerReplaceRoleExternalSettings) ProtoMessage() {}
 
 func (x *Update_TerraformerReplaceRoleExternalSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[57]
+	mi := &file_spec_manifest_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4357,7 +4246,7 @@ func (x *Update_TerraformerReplaceRoleExternalSettings) ProtoReflect() protorefl
 
 // Deprecated: Use Update_TerraformerReplaceRoleExternalSettings.ProtoReflect.Descriptor instead.
 func (*Update_TerraformerReplaceRoleExternalSettings) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 23}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 22}
 }
 
 func (x *Update_TerraformerReplaceRoleExternalSettings) GetHandle() string {
@@ -4405,7 +4294,7 @@ type Update_ReplacedRoleExternalSettings struct {
 
 func (x *Update_ReplacedRoleExternalSettings) Reset() {
 	*x = Update_ReplacedRoleExternalSettings{}
-	mi := &file_spec_manifest_proto_msgTypes[58]
+	mi := &file_spec_manifest_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4417,7 +4306,7 @@ func (x *Update_ReplacedRoleExternalSettings) String() string {
 func (*Update_ReplacedRoleExternalSettings) ProtoMessage() {}
 
 func (x *Update_ReplacedRoleExternalSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[58]
+	mi := &file_spec_manifest_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4430,7 +4319,7 @@ func (x *Update_ReplacedRoleExternalSettings) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use Update_ReplacedRoleExternalSettings.ProtoReflect.Descriptor instead.
 func (*Update_ReplacedRoleExternalSettings) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 24}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 23}
 }
 
 func (x *Update_ReplacedRoleExternalSettings) GetHandle() string {
@@ -4460,7 +4349,7 @@ type Update_AnsiblerReplaceRoleInternalSettings struct {
 
 func (x *Update_AnsiblerReplaceRoleInternalSettings) Reset() {
 	*x = Update_AnsiblerReplaceRoleInternalSettings{}
-	mi := &file_spec_manifest_proto_msgTypes[59]
+	mi := &file_spec_manifest_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4472,7 +4361,7 @@ func (x *Update_AnsiblerReplaceRoleInternalSettings) String() string {
 func (*Update_AnsiblerReplaceRoleInternalSettings) ProtoMessage() {}
 
 func (x *Update_AnsiblerReplaceRoleInternalSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[59]
+	mi := &file_spec_manifest_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4485,7 +4374,7 @@ func (x *Update_AnsiblerReplaceRoleInternalSettings) ProtoReflect() protoreflect
 
 // Deprecated: Use Update_AnsiblerReplaceRoleInternalSettings.ProtoReflect.Descriptor instead.
 func (*Update_AnsiblerReplaceRoleInternalSettings) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 25}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 24}
 }
 
 func (x *Update_AnsiblerReplaceRoleInternalSettings) GetHandle() string {
@@ -4526,7 +4415,7 @@ type Update_ReplacedRoleInternalSettings struct {
 
 func (x *Update_ReplacedRoleInternalSettings) Reset() {
 	*x = Update_ReplacedRoleInternalSettings{}
-	mi := &file_spec_manifest_proto_msgTypes[60]
+	mi := &file_spec_manifest_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4538,7 +4427,7 @@ func (x *Update_ReplacedRoleInternalSettings) String() string {
 func (*Update_ReplacedRoleInternalSettings) ProtoMessage() {}
 
 func (x *Update_ReplacedRoleInternalSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[60]
+	mi := &file_spec_manifest_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4551,7 +4440,7 @@ func (x *Update_ReplacedRoleInternalSettings) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use Update_ReplacedRoleInternalSettings.ProtoReflect.Descriptor instead.
 func (*Update_ReplacedRoleInternalSettings) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 26}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 25}
 }
 
 func (x *Update_ReplacedRoleInternalSettings) GetHandle() string {
@@ -4587,7 +4476,7 @@ type Update_AnsiblerReplaceTargetPools struct {
 
 func (x *Update_AnsiblerReplaceTargetPools) Reset() {
 	*x = Update_AnsiblerReplaceTargetPools{}
-	mi := &file_spec_manifest_proto_msgTypes[61]
+	mi := &file_spec_manifest_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4599,7 +4488,7 @@ func (x *Update_AnsiblerReplaceTargetPools) String() string {
 func (*Update_AnsiblerReplaceTargetPools) ProtoMessage() {}
 
 func (x *Update_AnsiblerReplaceTargetPools) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[61]
+	mi := &file_spec_manifest_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4612,7 +4501,7 @@ func (x *Update_AnsiblerReplaceTargetPools) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use Update_AnsiblerReplaceTargetPools.ProtoReflect.Descriptor instead.
 func (*Update_AnsiblerReplaceTargetPools) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 27}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 26}
 }
 
 func (x *Update_AnsiblerReplaceTargetPools) GetHandle() string {
@@ -4640,7 +4529,7 @@ type Update_ReplacedTargetPools struct {
 
 func (x *Update_ReplacedTargetPools) Reset() {
 	*x = Update_ReplacedTargetPools{}
-	mi := &file_spec_manifest_proto_msgTypes[62]
+	mi := &file_spec_manifest_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4652,7 +4541,7 @@ func (x *Update_ReplacedTargetPools) String() string {
 func (*Update_ReplacedTargetPools) ProtoMessage() {}
 
 func (x *Update_ReplacedTargetPools) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[62]
+	mi := &file_spec_manifest_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4665,7 +4554,7 @@ func (x *Update_ReplacedTargetPools) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_ReplacedTargetPools.ProtoReflect.Descriptor instead.
 func (*Update_ReplacedTargetPools) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 28}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 27}
 }
 
 func (x *Update_ReplacedTargetPools) GetHandle() string {
@@ -4693,7 +4582,7 @@ type Update_UpgradeVersion struct {
 
 func (x *Update_UpgradeVersion) Reset() {
 	*x = Update_UpgradeVersion{}
-	mi := &file_spec_manifest_proto_msgTypes[63]
+	mi := &file_spec_manifest_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4705,7 +4594,7 @@ func (x *Update_UpgradeVersion) String() string {
 func (*Update_UpgradeVersion) ProtoMessage() {}
 
 func (x *Update_UpgradeVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[63]
+	mi := &file_spec_manifest_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4718,7 +4607,7 @@ func (x *Update_UpgradeVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_UpgradeVersion.ProtoReflect.Descriptor instead.
 func (*Update_UpgradeVersion) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 29}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 28}
 }
 
 func (x *Update_UpgradeVersion) GetVersion() string {
@@ -4740,7 +4629,7 @@ type Update_ReconcileContainerdConfig struct {
 
 func (x *Update_ReconcileContainerdConfig) Reset() {
 	*x = Update_ReconcileContainerdConfig{}
-	mi := &file_spec_manifest_proto_msgTypes[64]
+	mi := &file_spec_manifest_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4752,7 +4641,7 @@ func (x *Update_ReconcileContainerdConfig) String() string {
 func (*Update_ReconcileContainerdConfig) ProtoMessage() {}
 
 func (x *Update_ReconcileContainerdConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[64]
+	mi := &file_spec_manifest_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4765,7 +4654,7 @@ func (x *Update_ReconcileContainerdConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_ReconcileContainerdConfig.ProtoReflect.Descriptor instead.
 func (*Update_ReconcileContainerdConfig) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 30}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 29}
 }
 
 func (x *Update_ReconcileContainerdConfig) GetNodepool() string {
@@ -4799,7 +4688,7 @@ type Update_KuberPatchNodes struct {
 
 func (x *Update_KuberPatchNodes) Reset() {
 	*x = Update_KuberPatchNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[65]
+	mi := &file_spec_manifest_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4811,7 +4700,7 @@ func (x *Update_KuberPatchNodes) String() string {
 func (*Update_KuberPatchNodes) ProtoMessage() {}
 
 func (x *Update_KuberPatchNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[65]
+	mi := &file_spec_manifest_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4824,7 +4713,7 @@ func (x *Update_KuberPatchNodes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_KuberPatchNodes.ProtoReflect.Descriptor instead.
 func (*Update_KuberPatchNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 31}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 30}
 }
 
 func (x *Update_KuberPatchNodes) GetAdd() *Update_KuberPatchNodes_AddBatch {
@@ -4849,7 +4738,7 @@ type Update_PatchedNodes struct {
 
 func (x *Update_PatchedNodes) Reset() {
 	*x = Update_PatchedNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[66]
+	mi := &file_spec_manifest_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4861,7 +4750,7 @@ func (x *Update_PatchedNodes) String() string {
 func (*Update_PatchedNodes) ProtoMessage() {}
 
 func (x *Update_PatchedNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[66]
+	mi := &file_spec_manifest_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4874,7 +4763,7 @@ func (x *Update_PatchedNodes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_PatchedNodes.ProtoReflect.Descriptor instead.
 func (*Update_PatchedNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 32}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 31}
 }
 
 // KuberDeleteK8sNodes is a message that is processed by the Kuber service
@@ -4912,7 +4801,7 @@ type Update_KuberDeleteK8SNodes struct {
 
 func (x *Update_KuberDeleteK8SNodes) Reset() {
 	*x = Update_KuberDeleteK8SNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[67]
+	mi := &file_spec_manifest_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4924,7 +4813,7 @@ func (x *Update_KuberDeleteK8SNodes) String() string {
 func (*Update_KuberDeleteK8SNodes) ProtoMessage() {}
 
 func (x *Update_KuberDeleteK8SNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[67]
+	mi := &file_spec_manifest_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4937,7 +4826,7 @@ func (x *Update_KuberDeleteK8SNodes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_KuberDeleteK8SNodes.ProtoReflect.Descriptor instead.
 func (*Update_KuberDeleteK8SNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 33}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 32}
 }
 
 func (x *Update_KuberDeleteK8SNodes) GetWithNodePool() bool {
@@ -4985,7 +4874,7 @@ type Update_DeletedK8SNodes struct {
 
 func (x *Update_DeletedK8SNodes) Reset() {
 	*x = Update_DeletedK8SNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[68]
+	mi := &file_spec_manifest_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4997,7 +4886,7 @@ func (x *Update_DeletedK8SNodes) String() string {
 func (*Update_DeletedK8SNodes) ProtoMessage() {}
 
 func (x *Update_DeletedK8SNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[68]
+	mi := &file_spec_manifest_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5010,7 +4899,7 @@ func (x *Update_DeletedK8SNodes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_DeletedK8SNodes.ProtoReflect.Descriptor instead.
 func (*Update_DeletedK8SNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 34}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 33}
 }
 
 func (x *Update_DeletedK8SNodes) GetUnreachable() *Unreachable {
@@ -5081,7 +4970,7 @@ type Update_TerraformerAddK8SNodes struct {
 
 func (x *Update_TerraformerAddK8SNodes) Reset() {
 	*x = Update_TerraformerAddK8SNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[69]
+	mi := &file_spec_manifest_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5093,7 +4982,7 @@ func (x *Update_TerraformerAddK8SNodes) String() string {
 func (*Update_TerraformerAddK8SNodes) ProtoMessage() {}
 
 func (x *Update_TerraformerAddK8SNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[69]
+	mi := &file_spec_manifest_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5106,7 +4995,7 @@ func (x *Update_TerraformerAddK8SNodes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_TerraformerAddK8SNodes.ProtoReflect.Descriptor instead.
 func (*Update_TerraformerAddK8SNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 35}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 34}
 }
 
 func (x *Update_TerraformerAddK8SNodes) GetKind() isUpdate_TerraformerAddK8SNodes_Kind {
@@ -5161,7 +5050,7 @@ type Update_AddedK8SNodes struct {
 
 func (x *Update_AddedK8SNodes) Reset() {
 	*x = Update_AddedK8SNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[70]
+	mi := &file_spec_manifest_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5173,7 +5062,7 @@ func (x *Update_AddedK8SNodes) String() string {
 func (*Update_AddedK8SNodes) ProtoMessage() {}
 
 func (x *Update_AddedK8SNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[70]
+	mi := &file_spec_manifest_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5186,7 +5075,7 @@ func (x *Update_AddedK8SNodes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_AddedK8SNodes.ProtoReflect.Descriptor instead.
 func (*Update_AddedK8SNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 36}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 35}
 }
 
 func (x *Update_AddedK8SNodes) GetNewNodePool() bool {
@@ -5222,7 +5111,7 @@ type Update_RetainedNodes struct {
 
 func (x *Update_RetainedNodes) Reset() {
 	*x = Update_RetainedNodes{}
-	mi := &file_spec_manifest_proto_msgTypes[71]
+	mi := &file_spec_manifest_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5234,7 +5123,7 @@ func (x *Update_RetainedNodes) String() string {
 func (*Update_RetainedNodes) ProtoMessage() {}
 
 func (x *Update_RetainedNodes) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[71]
+	mi := &file_spec_manifest_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5247,7 +5136,7 @@ func (x *Update_RetainedNodes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_RetainedNodes.ProtoReflect.Descriptor instead.
 func (*Update_RetainedNodes) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 37}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 36}
 }
 
 func (x *Update_RetainedNodes) GetNodepools() []*NodePool {
@@ -5268,7 +5157,7 @@ type Update_DeletedLoadBalancerNodes_WholeNodePool struct {
 
 func (x *Update_DeletedLoadBalancerNodes_WholeNodePool) Reset() {
 	*x = Update_DeletedLoadBalancerNodes_WholeNodePool{}
-	mi := &file_spec_manifest_proto_msgTypes[73]
+	mi := &file_spec_manifest_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5280,7 +5169,7 @@ func (x *Update_DeletedLoadBalancerNodes_WholeNodePool) String() string {
 func (*Update_DeletedLoadBalancerNodes_WholeNodePool) ProtoMessage() {}
 
 func (x *Update_DeletedLoadBalancerNodes_WholeNodePool) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[73]
+	mi := &file_spec_manifest_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5293,7 +5182,7 @@ func (x *Update_DeletedLoadBalancerNodes_WholeNodePool) ProtoReflect() protorefl
 
 // Deprecated: Use Update_DeletedLoadBalancerNodes_WholeNodePool.ProtoReflect.Descriptor instead.
 func (*Update_DeletedLoadBalancerNodes_WholeNodePool) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 9, 0}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 8, 0}
 }
 
 func (x *Update_DeletedLoadBalancerNodes_WholeNodePool) GetNodepool() *NodePool {
@@ -5323,7 +5212,7 @@ type Update_DeletedLoadBalancerNodes_Partial struct {
 
 func (x *Update_DeletedLoadBalancerNodes_Partial) Reset() {
 	*x = Update_DeletedLoadBalancerNodes_Partial{}
-	mi := &file_spec_manifest_proto_msgTypes[74]
+	mi := &file_spec_manifest_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5335,7 +5224,7 @@ func (x *Update_DeletedLoadBalancerNodes_Partial) String() string {
 func (*Update_DeletedLoadBalancerNodes_Partial) ProtoMessage() {}
 
 func (x *Update_DeletedLoadBalancerNodes_Partial) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[74]
+	mi := &file_spec_manifest_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5348,7 +5237,7 @@ func (x *Update_DeletedLoadBalancerNodes_Partial) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use Update_DeletedLoadBalancerNodes_Partial.ProtoReflect.Descriptor instead.
 func (*Update_DeletedLoadBalancerNodes_Partial) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 9, 1}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 8, 1}
 }
 
 func (x *Update_DeletedLoadBalancerNodes_Partial) GetNodepool() string {
@@ -5386,7 +5275,7 @@ type Update_TerraformerAddLoadBalancerNodes_Existing struct {
 
 func (x *Update_TerraformerAddLoadBalancerNodes_Existing) Reset() {
 	*x = Update_TerraformerAddLoadBalancerNodes_Existing{}
-	mi := &file_spec_manifest_proto_msgTypes[76]
+	mi := &file_spec_manifest_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5398,7 +5287,7 @@ func (x *Update_TerraformerAddLoadBalancerNodes_Existing) String() string {
 func (*Update_TerraformerAddLoadBalancerNodes_Existing) ProtoMessage() {}
 
 func (x *Update_TerraformerAddLoadBalancerNodes_Existing) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[76]
+	mi := &file_spec_manifest_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5411,7 +5300,7 @@ func (x *Update_TerraformerAddLoadBalancerNodes_Existing) ProtoReflect() protore
 
 // Deprecated: Use Update_TerraformerAddLoadBalancerNodes_Existing.ProtoReflect.Descriptor instead.
 func (*Update_TerraformerAddLoadBalancerNodes_Existing) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 10, 0}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 9, 0}
 }
 
 func (x *Update_TerraformerAddLoadBalancerNodes_Existing) GetNodepool() string {
@@ -5439,7 +5328,7 @@ type Update_TerraformerAddLoadBalancerNodes_New struct {
 
 func (x *Update_TerraformerAddLoadBalancerNodes_New) Reset() {
 	*x = Update_TerraformerAddLoadBalancerNodes_New{}
-	mi := &file_spec_manifest_proto_msgTypes[77]
+	mi := &file_spec_manifest_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5451,7 +5340,7 @@ func (x *Update_TerraformerAddLoadBalancerNodes_New) String() string {
 func (*Update_TerraformerAddLoadBalancerNodes_New) ProtoMessage() {}
 
 func (x *Update_TerraformerAddLoadBalancerNodes_New) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[77]
+	mi := &file_spec_manifest_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5464,7 +5353,7 @@ func (x *Update_TerraformerAddLoadBalancerNodes_New) ProtoReflect() protoreflect
 
 // Deprecated: Use Update_TerraformerAddLoadBalancerNodes_New.ProtoReflect.Descriptor instead.
 func (*Update_TerraformerAddLoadBalancerNodes_New) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 10, 1}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 9, 1}
 }
 
 func (x *Update_TerraformerAddLoadBalancerNodes_New) GetNodepool() *NodePool {
@@ -5483,7 +5372,7 @@ type Update_AnsiblerReplaceTargetPools_TargetPools struct {
 
 func (x *Update_AnsiblerReplaceTargetPools_TargetPools) Reset() {
 	*x = Update_AnsiblerReplaceTargetPools_TargetPools{}
-	mi := &file_spec_manifest_proto_msgTypes[78]
+	mi := &file_spec_manifest_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5495,7 +5384,7 @@ func (x *Update_AnsiblerReplaceTargetPools_TargetPools) String() string {
 func (*Update_AnsiblerReplaceTargetPools_TargetPools) ProtoMessage() {}
 
 func (x *Update_AnsiblerReplaceTargetPools_TargetPools) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[78]
+	mi := &file_spec_manifest_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5508,7 +5397,7 @@ func (x *Update_AnsiblerReplaceTargetPools_TargetPools) ProtoReflect() protorefl
 
 // Deprecated: Use Update_AnsiblerReplaceTargetPools_TargetPools.ProtoReflect.Descriptor instead.
 func (*Update_AnsiblerReplaceTargetPools_TargetPools) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 27, 0}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 26, 0}
 }
 
 func (x *Update_AnsiblerReplaceTargetPools_TargetPools) GetPools() []string {
@@ -5527,7 +5416,7 @@ type Update_ReplacedTargetPools_TargetPools struct {
 
 func (x *Update_ReplacedTargetPools_TargetPools) Reset() {
 	*x = Update_ReplacedTargetPools_TargetPools{}
-	mi := &file_spec_manifest_proto_msgTypes[80]
+	mi := &file_spec_manifest_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5539,7 +5428,7 @@ func (x *Update_ReplacedTargetPools_TargetPools) String() string {
 func (*Update_ReplacedTargetPools_TargetPools) ProtoMessage() {}
 
 func (x *Update_ReplacedTargetPools_TargetPools) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[80]
+	mi := &file_spec_manifest_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5552,7 +5441,7 @@ func (x *Update_ReplacedTargetPools_TargetPools) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use Update_ReplacedTargetPools_TargetPools.ProtoReflect.Descriptor instead.
 func (*Update_ReplacedTargetPools_TargetPools) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 28, 0}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 27, 0}
 }
 
 func (x *Update_ReplacedTargetPools_TargetPools) GetPools() []string {
@@ -5571,7 +5460,7 @@ type Update_KuberPatchNodes_ListOfTaints struct {
 
 func (x *Update_KuberPatchNodes_ListOfTaints) Reset() {
 	*x = Update_KuberPatchNodes_ListOfTaints{}
-	mi := &file_spec_manifest_proto_msgTypes[82]
+	mi := &file_spec_manifest_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5583,7 +5472,7 @@ func (x *Update_KuberPatchNodes_ListOfTaints) String() string {
 func (*Update_KuberPatchNodes_ListOfTaints) ProtoMessage() {}
 
 func (x *Update_KuberPatchNodes_ListOfTaints) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[82]
+	mi := &file_spec_manifest_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5596,7 +5485,7 @@ func (x *Update_KuberPatchNodes_ListOfTaints) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use Update_KuberPatchNodes_ListOfTaints.ProtoReflect.Descriptor instead.
 func (*Update_KuberPatchNodes_ListOfTaints) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 31, 0}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 30, 0}
 }
 
 func (x *Update_KuberPatchNodes_ListOfTaints) GetTaints() []*Taint {
@@ -5615,7 +5504,7 @@ type Update_KuberPatchNodes_ListOfLabelKeys struct {
 
 func (x *Update_KuberPatchNodes_ListOfLabelKeys) Reset() {
 	*x = Update_KuberPatchNodes_ListOfLabelKeys{}
-	mi := &file_spec_manifest_proto_msgTypes[83]
+	mi := &file_spec_manifest_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5627,7 +5516,7 @@ func (x *Update_KuberPatchNodes_ListOfLabelKeys) String() string {
 func (*Update_KuberPatchNodes_ListOfLabelKeys) ProtoMessage() {}
 
 func (x *Update_KuberPatchNodes_ListOfLabelKeys) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[83]
+	mi := &file_spec_manifest_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5640,7 +5529,7 @@ func (x *Update_KuberPatchNodes_ListOfLabelKeys) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use Update_KuberPatchNodes_ListOfLabelKeys.ProtoReflect.Descriptor instead.
 func (*Update_KuberPatchNodes_ListOfLabelKeys) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 31, 1}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 30, 1}
 }
 
 func (x *Update_KuberPatchNodes_ListOfLabelKeys) GetLabels() []string {
@@ -5659,7 +5548,7 @@ type Update_KuberPatchNodes_ListOfAnnotationKeys struct {
 
 func (x *Update_KuberPatchNodes_ListOfAnnotationKeys) Reset() {
 	*x = Update_KuberPatchNodes_ListOfAnnotationKeys{}
-	mi := &file_spec_manifest_proto_msgTypes[84]
+	mi := &file_spec_manifest_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5671,7 +5560,7 @@ func (x *Update_KuberPatchNodes_ListOfAnnotationKeys) String() string {
 func (*Update_KuberPatchNodes_ListOfAnnotationKeys) ProtoMessage() {}
 
 func (x *Update_KuberPatchNodes_ListOfAnnotationKeys) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[84]
+	mi := &file_spec_manifest_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5684,7 +5573,7 @@ func (x *Update_KuberPatchNodes_ListOfAnnotationKeys) ProtoReflect() protoreflec
 
 // Deprecated: Use Update_KuberPatchNodes_ListOfAnnotationKeys.ProtoReflect.Descriptor instead.
 func (*Update_KuberPatchNodes_ListOfAnnotationKeys) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 31, 2}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 30, 2}
 }
 
 func (x *Update_KuberPatchNodes_ListOfAnnotationKeys) GetAnnotations() []string {
@@ -5703,7 +5592,7 @@ type Update_KuberPatchNodes_MapOfLabels struct {
 
 func (x *Update_KuberPatchNodes_MapOfLabels) Reset() {
 	*x = Update_KuberPatchNodes_MapOfLabels{}
-	mi := &file_spec_manifest_proto_msgTypes[85]
+	mi := &file_spec_manifest_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5715,7 +5604,7 @@ func (x *Update_KuberPatchNodes_MapOfLabels) String() string {
 func (*Update_KuberPatchNodes_MapOfLabels) ProtoMessage() {}
 
 func (x *Update_KuberPatchNodes_MapOfLabels) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[85]
+	mi := &file_spec_manifest_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5728,7 +5617,7 @@ func (x *Update_KuberPatchNodes_MapOfLabels) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use Update_KuberPatchNodes_MapOfLabels.ProtoReflect.Descriptor instead.
 func (*Update_KuberPatchNodes_MapOfLabels) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 31, 3}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 30, 3}
 }
 
 func (x *Update_KuberPatchNodes_MapOfLabels) GetLabels() map[string]string {
@@ -5747,7 +5636,7 @@ type Update_KuberPatchNodes_MapOfAnnotations struct {
 
 func (x *Update_KuberPatchNodes_MapOfAnnotations) Reset() {
 	*x = Update_KuberPatchNodes_MapOfAnnotations{}
-	mi := &file_spec_manifest_proto_msgTypes[86]
+	mi := &file_spec_manifest_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5759,7 +5648,7 @@ func (x *Update_KuberPatchNodes_MapOfAnnotations) String() string {
 func (*Update_KuberPatchNodes_MapOfAnnotations) ProtoMessage() {}
 
 func (x *Update_KuberPatchNodes_MapOfAnnotations) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[86]
+	mi := &file_spec_manifest_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5772,7 +5661,7 @@ func (x *Update_KuberPatchNodes_MapOfAnnotations) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use Update_KuberPatchNodes_MapOfAnnotations.ProtoReflect.Descriptor instead.
 func (*Update_KuberPatchNodes_MapOfAnnotations) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 31, 4}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 30, 4}
 }
 
 func (x *Update_KuberPatchNodes_MapOfAnnotations) GetAnnotations() map[string]string {
@@ -5793,7 +5682,7 @@ type Update_KuberPatchNodes_RemoveBatch struct {
 
 func (x *Update_KuberPatchNodes_RemoveBatch) Reset() {
 	*x = Update_KuberPatchNodes_RemoveBatch{}
-	mi := &file_spec_manifest_proto_msgTypes[87]
+	mi := &file_spec_manifest_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5805,7 +5694,7 @@ func (x *Update_KuberPatchNodes_RemoveBatch) String() string {
 func (*Update_KuberPatchNodes_RemoveBatch) ProtoMessage() {}
 
 func (x *Update_KuberPatchNodes_RemoveBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[87]
+	mi := &file_spec_manifest_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5818,7 +5707,7 @@ func (x *Update_KuberPatchNodes_RemoveBatch) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use Update_KuberPatchNodes_RemoveBatch.ProtoReflect.Descriptor instead.
 func (*Update_KuberPatchNodes_RemoveBatch) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 31, 5}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 30, 5}
 }
 
 func (x *Update_KuberPatchNodes_RemoveBatch) GetTaints() map[string]*Update_KuberPatchNodes_ListOfTaints {
@@ -5853,7 +5742,7 @@ type Update_KuberPatchNodes_AddBatch struct {
 
 func (x *Update_KuberPatchNodes_AddBatch) Reset() {
 	*x = Update_KuberPatchNodes_AddBatch{}
-	mi := &file_spec_manifest_proto_msgTypes[88]
+	mi := &file_spec_manifest_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5865,7 +5754,7 @@ func (x *Update_KuberPatchNodes_AddBatch) String() string {
 func (*Update_KuberPatchNodes_AddBatch) ProtoMessage() {}
 
 func (x *Update_KuberPatchNodes_AddBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[88]
+	mi := &file_spec_manifest_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5878,7 +5767,7 @@ func (x *Update_KuberPatchNodes_AddBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_KuberPatchNodes_AddBatch.ProtoReflect.Descriptor instead.
 func (*Update_KuberPatchNodes_AddBatch) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 31, 6}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 30, 6}
 }
 
 func (x *Update_KuberPatchNodes_AddBatch) GetTaints() map[string]*Update_KuberPatchNodes_ListOfTaints {
@@ -5913,7 +5802,7 @@ type Update_DeletedK8SNodes_WholeNodePool struct {
 
 func (x *Update_DeletedK8SNodes_WholeNodePool) Reset() {
 	*x = Update_DeletedK8SNodes_WholeNodePool{}
-	mi := &file_spec_manifest_proto_msgTypes[97]
+	mi := &file_spec_manifest_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5925,7 +5814,7 @@ func (x *Update_DeletedK8SNodes_WholeNodePool) String() string {
 func (*Update_DeletedK8SNodes_WholeNodePool) ProtoMessage() {}
 
 func (x *Update_DeletedK8SNodes_WholeNodePool) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[97]
+	mi := &file_spec_manifest_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5938,7 +5827,7 @@ func (x *Update_DeletedK8SNodes_WholeNodePool) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use Update_DeletedK8SNodes_WholeNodePool.ProtoReflect.Descriptor instead.
 func (*Update_DeletedK8SNodes_WholeNodePool) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 34, 0}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 33, 0}
 }
 
 func (x *Update_DeletedK8SNodes_WholeNodePool) GetNodepool() *NodePool {
@@ -5968,7 +5857,7 @@ type Update_DeletedK8SNodes_Partial struct {
 
 func (x *Update_DeletedK8SNodes_Partial) Reset() {
 	*x = Update_DeletedK8SNodes_Partial{}
-	mi := &file_spec_manifest_proto_msgTypes[98]
+	mi := &file_spec_manifest_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5980,7 +5869,7 @@ func (x *Update_DeletedK8SNodes_Partial) String() string {
 func (*Update_DeletedK8SNodes_Partial) ProtoMessage() {}
 
 func (x *Update_DeletedK8SNodes_Partial) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[98]
+	mi := &file_spec_manifest_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5993,7 +5882,7 @@ func (x *Update_DeletedK8SNodes_Partial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update_DeletedK8SNodes_Partial.ProtoReflect.Descriptor instead.
 func (*Update_DeletedK8SNodes_Partial) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 34, 1}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 33, 1}
 }
 
 func (x *Update_DeletedK8SNodes_Partial) GetNodepool() string {
@@ -6031,7 +5920,7 @@ type Update_TerraformerAddK8SNodes_Existing struct {
 
 func (x *Update_TerraformerAddK8SNodes_Existing) Reset() {
 	*x = Update_TerraformerAddK8SNodes_Existing{}
-	mi := &file_spec_manifest_proto_msgTypes[100]
+	mi := &file_spec_manifest_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6043,7 +5932,7 @@ func (x *Update_TerraformerAddK8SNodes_Existing) String() string {
 func (*Update_TerraformerAddK8SNodes_Existing) ProtoMessage() {}
 
 func (x *Update_TerraformerAddK8SNodes_Existing) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[100]
+	mi := &file_spec_manifest_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6056,7 +5945,7 @@ func (x *Update_TerraformerAddK8SNodes_Existing) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use Update_TerraformerAddK8SNodes_Existing.ProtoReflect.Descriptor instead.
 func (*Update_TerraformerAddK8SNodes_Existing) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 35, 0}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 34, 0}
 }
 
 func (x *Update_TerraformerAddK8SNodes_Existing) GetNodepool() string {
@@ -6084,7 +5973,7 @@ type Update_TerraformerAddK8SNodes_New struct {
 
 func (x *Update_TerraformerAddK8SNodes_New) Reset() {
 	*x = Update_TerraformerAddK8SNodes_New{}
-	mi := &file_spec_manifest_proto_msgTypes[101]
+	mi := &file_spec_manifest_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6096,7 +5985,7 @@ func (x *Update_TerraformerAddK8SNodes_New) String() string {
 func (*Update_TerraformerAddK8SNodes_New) ProtoMessage() {}
 
 func (x *Update_TerraformerAddK8SNodes_New) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[101]
+	mi := &file_spec_manifest_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6109,7 +5998,7 @@ func (x *Update_TerraformerAddK8SNodes_New) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use Update_TerraformerAddK8SNodes_New.ProtoReflect.Descriptor instead.
 func (*Update_TerraformerAddK8SNodes_New) Descriptor() ([]byte, []int) {
-	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 35, 1}
+	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 34, 1}
 }
 
 func (x *Update_TerraformerAddK8SNodes_New) GetNodepool() *NodePool {
@@ -6129,7 +6018,7 @@ type TaskResult_Error struct {
 
 func (x *TaskResult_Error) Reset() {
 	*x = TaskResult_Error{}
-	mi := &file_spec_manifest_proto_msgTypes[102]
+	mi := &file_spec_manifest_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6141,7 +6030,7 @@ func (x *TaskResult_Error) String() string {
 func (*TaskResult_Error) ProtoMessage() {}
 
 func (x *TaskResult_Error) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[102]
+	mi := &file_spec_manifest_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6182,7 +6071,7 @@ type TaskResult_None struct {
 
 func (x *TaskResult_None) Reset() {
 	*x = TaskResult_None{}
-	mi := &file_spec_manifest_proto_msgTypes[103]
+	mi := &file_spec_manifest_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6194,7 +6083,7 @@ func (x *TaskResult_None) String() string {
 func (*TaskResult_None) ProtoMessage() {}
 
 func (x *TaskResult_None) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[103]
+	mi := &file_spec_manifest_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6233,7 +6122,7 @@ type TaskResult_UpdateState struct {
 
 func (x *TaskResult_UpdateState) Reset() {
 	*x = TaskResult_UpdateState{}
-	mi := &file_spec_manifest_proto_msgTypes[104]
+	mi := &file_spec_manifest_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6245,7 +6134,7 @@ func (x *TaskResult_UpdateState) String() string {
 func (*TaskResult_UpdateState) ProtoMessage() {}
 
 func (x *TaskResult_UpdateState) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[104]
+	mi := &file_spec_manifest_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6291,7 +6180,7 @@ type TaskResult_ClearState struct {
 
 func (x *TaskResult_ClearState) Reset() {
 	*x = TaskResult_ClearState{}
-	mi := &file_spec_manifest_proto_msgTypes[105]
+	mi := &file_spec_manifest_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6303,7 +6192,7 @@ func (x *TaskResult_ClearState) String() string {
 func (*TaskResult_ClearState) ProtoMessage() {}
 
 func (x *TaskResult_ClearState) ProtoReflect() protoreflect.Message {
-	mi := &file_spec_manifest_proto_msgTypes[105]
+	mi := &file_spec_manifest_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6501,7 +6390,7 @@ const file_spec_manifest_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2&.spec.Unreachable.UnreachableNodePoolsR\x05value:\x028\x01\"c\n" +
 	"\x06Create\x12\"\n" +
 	"\x03k8s\x18\x01 \x01(\v2\x10.spec.K8sclusterR\x03k8s\x125\n" +
-	"\rloadBalancers\x18\x02 \x03(\v2\x0f.spec.LBclusterR\rloadBalancers\"\xbdQ\n" +
+	"\rloadBalancers\x18\x02 \x03(\v2\x0f.spec.LBclusterR\rloadBalancers\"\xedN\n" +
 	"\x06Update\x12(\n" +
 	"\x05state\x18\x01 \x01(\v2\x12.spec.Update.StateR\x05state\x12'\n" +
 	"\x04none\x18\x02 \x01(\v2\x11.spec.Update.NoneH\x00R\x04none\x12W\n" +
@@ -6509,8 +6398,7 @@ const file_spec_manifest_proto_rawDesc = "" +
 	"\x16tfAddLoadBalancerNodes\x18\x04 \x01(\v2,.spec.Update.TerraformerAddLoadBalancerNodesH\x00R\x16tfAddLoadBalancerNodes\x12H\n" +
 	"\ftfReplaceDns\x18\x05 \x01(\v2\".spec.Update.TerraformerReplaceDnsH\x00R\ftfReplaceDns\x12K\n" +
 	"\rtfAddK8sNodes\x18\x06 \x01(\v2#.spec.Update.TerraformerAddK8sNodesH\x00R\rtfAddK8sNodes\x12f\n" +
-	"\x16tfAddLoadBalancerRoles\x18\a \x01(\v2,.spec.Update.TerraformerAddLoadBalancerRolesH\x00R\x16tfAddLoadBalancerRoles\x12o\n" +
-	"\x19tfDeleteLoadBalancerNodes\x18\b \x01(\v2/.spec.Update.TerraformerDeleteLoadBalancerNodesH\x00R\x19tfDeleteLoadBalancerNodes\x12r\n" +
+	"\x16tfAddLoadBalancerRoles\x18\a \x01(\v2,.spec.Update.TerraformerAddLoadBalancerRolesH\x00R\x16tfAddLoadBalancerRoles\x12r\n" +
 	"\x1atfMoveNodePoolToAutoscaled\x18\t \x01(\v20.spec.Update.TerraformerMoveNodePoolToAutoscaledH\x00R\x1atfMoveNodePoolToAutoscaled\x12x\n" +
 	"\x1ctfMoveNodePoolFromAutoscaled\x18\n" +
 	" \x01(\v22.spec.Update.TerraformerMoveNodePoolFromAutoscaledH\x00R\x1ctfMoveNodePoolFromAutoscaled\x12{\n" +
@@ -6559,14 +6447,7 @@ const file_spec_manifest_proto_rawDesc = "" +
 	"\x1aTerraformerAddLoadBalancer\x12'\n" +
 	"\x06handle\x18\x01 \x01(\v2\x0f.spec.LBclusterR\x06handle\x1a+\n" +
 	"\x11AddedLoadBalancer\x12\x16\n" +
-	"\x06handle\x18\x01 \x01(\tR\x06handle\x1a\xdc\x01\n" +
-	"\"TerraformerDeleteLoadBalancerNodes\x12\x16\n" +
-	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\"\n" +
-	"\fwithNodePool\x18\x02 \x01(\bR\fwithNodePool\x12\x1a\n" +
-	"\bnodepool\x18\x03 \x01(\tR\bnodepool\x12\x14\n" +
-	"\x05nodes\x18\x04 \x03(\tR\x05nodes\x128\n" +
-	"\vunreachable\x18\x05 \x01(\v2\x11.spec.UnreachableH\x00R\vunreachable\x88\x01\x01B\x0e\n" +
-	"\f_unreachable\x1a\xd1\x04\n" +
+	"\x06handle\x18\x01 \x01(\tR\x06handle\x1a\xd1\x04\n" +
 	"\x18DeletedLoadBalancerNodes\x128\n" +
 	"\vunreachable\x18\x01 \x01(\v2\x11.spec.UnreachableH\x01R\vunreachable\x88\x01\x01\x12\x16\n" +
 	"\x06handle\x18\x02 \x01(\tR\x06handle\x12K\n" +
@@ -6833,7 +6714,7 @@ func file_spec_manifest_proto_rawDescGZIP() []byte {
 }
 
 var file_spec_manifest_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_spec_manifest_proto_msgTypes = make([]protoimpl.MessageInfo, 106)
+var file_spec_manifest_proto_msgTypes = make([]protoimpl.MessageInfo, 105)
 var file_spec_manifest_proto_goTypes = []any{
 	(RoleType)(0),                            // 0: spec.RoleType
 	(Event)(0),                               // 1: spec.Event
@@ -6884,85 +6765,84 @@ var file_spec_manifest_proto_goTypes = []any{
 	(*Update_MovedNodePoolFromAutoscaled)(nil),            // 46: spec.Update.MovedNodePoolFromAutoscaled
 	(*Update_TerraformerAddLoadBalancer)(nil),             // 47: spec.Update.TerraformerAddLoadBalancer
 	(*Update_AddedLoadBalancer)(nil),                      // 48: spec.Update.AddedLoadBalancer
-	(*Update_TerraformerDeleteLoadBalancerNodes)(nil),     // 49: spec.Update.TerraformerDeleteLoadBalancerNodes
-	(*Update_DeletedLoadBalancerNodes)(nil),               // 50: spec.Update.DeletedLoadBalancerNodes
-	(*Update_TerraformerAddLoadBalancerNodes)(nil),        // 51: spec.Update.TerraformerAddLoadBalancerNodes
-	(*Update_AddedLoadBalancerNodes)(nil),                 // 52: spec.Update.AddedLoadBalancerNodes
-	(*Update_DeleteLoadBalancerRoles)(nil),                // 53: spec.Update.DeleteLoadBalancerRoles
-	(*Update_TerraformerAddLoadBalancerRoles)(nil),        // 54: spec.Update.TerraformerAddLoadBalancerRoles
-	(*Update_AddedLoadBalancerRoles)(nil),                 // 55: spec.Update.AddedLoadBalancerRoles
-	(*Update_TerraformerReplaceDns)(nil),                  // 56: spec.Update.TerraformerReplaceDns
-	(*Update_ReplacedDns)(nil),                            // 57: spec.Update.ReplacedDns
-	(*Update_DeleteLoadBalancer)(nil),                     // 58: spec.Update.DeleteLoadBalancer
-	(*Update_ApiEndpoint)(nil),                            // 59: spec.Update.ApiEndpoint
-	(*Update_K8SOnlyApiEndpoint)(nil),                     // 60: spec.Update.K8sOnlyApiEndpoint
-	(*Update_ApiPortOnCluster)(nil),                       // 61: spec.Update.ApiPortOnCluster
-	(*Update_AnsiblerReplaceProxySettings)(nil),           // 62: spec.Update.AnsiblerReplaceProxySettings
-	(*Update_ReplacedProxySettings)(nil),                  // 63: spec.Update.ReplacedProxySettings
-	(*Update_TerraformerReplaceRoleExternalSettings)(nil), // 64: spec.Update.TerraformerReplaceRoleExternalSettings
-	(*Update_ReplacedRoleExternalSettings)(nil),           // 65: spec.Update.ReplacedRoleExternalSettings
-	(*Update_AnsiblerReplaceRoleInternalSettings)(nil),    // 66: spec.Update.AnsiblerReplaceRoleInternalSettings
-	(*Update_ReplacedRoleInternalSettings)(nil),           // 67: spec.Update.ReplacedRoleInternalSettings
-	(*Update_AnsiblerReplaceTargetPools)(nil),             // 68: spec.Update.AnsiblerReplaceTargetPools
-	(*Update_ReplacedTargetPools)(nil),                    // 69: spec.Update.ReplacedTargetPools
-	(*Update_UpgradeVersion)(nil),                         // 70: spec.Update.UpgradeVersion
-	(*Update_ReconcileContainerdConfig)(nil),              // 71: spec.Update.ReconcileContainerdConfig
-	(*Update_KuberPatchNodes)(nil),                        // 72: spec.Update.KuberPatchNodes
-	(*Update_PatchedNodes)(nil),                           // 73: spec.Update.PatchedNodes
-	(*Update_KuberDeleteK8SNodes)(nil),                    // 74: spec.Update.KuberDeleteK8sNodes
-	(*Update_DeletedK8SNodes)(nil),                        // 75: spec.Update.DeletedK8sNodes
-	(*Update_TerraformerAddK8SNodes)(nil),                 // 76: spec.Update.TerraformerAddK8sNodes
-	(*Update_AddedK8SNodes)(nil),                          // 77: spec.Update.AddedK8sNodes
-	(*Update_RetainedNodes)(nil),                          // 78: spec.Update.RetainedNodes
-	nil,                                                   // 79: spec.Update.RetainedNodesEntry
-	(*Update_DeletedLoadBalancerNodes_WholeNodePool)(nil), // 80: spec.Update.DeletedLoadBalancerNodes.WholeNodePool
-	(*Update_DeletedLoadBalancerNodes_Partial)(nil),       // 81: spec.Update.DeletedLoadBalancerNodes.Partial
-	nil, // 82: spec.Update.DeletedLoadBalancerNodes.Partial.StaticNodeKeysEntry
-	(*Update_TerraformerAddLoadBalancerNodes_Existing)(nil), // 83: spec.Update.TerraformerAddLoadBalancerNodes.Existing
-	(*Update_TerraformerAddLoadBalancerNodes_New)(nil),      // 84: spec.Update.TerraformerAddLoadBalancerNodes.New
-	(*Update_AnsiblerReplaceTargetPools_TargetPools)(nil),   // 85: spec.Update.AnsiblerReplaceTargetPools.TargetPools
-	nil, // 86: spec.Update.AnsiblerReplaceTargetPools.RolesEntry
-	(*Update_ReplacedTargetPools_TargetPools)(nil), // 87: spec.Update.ReplacedTargetPools.TargetPools
-	nil, // 88: spec.Update.ReplacedTargetPools.RolesEntry
-	(*Update_KuberPatchNodes_ListOfTaints)(nil),         // 89: spec.Update.KuberPatchNodes.ListOfTaints
-	(*Update_KuberPatchNodes_ListOfLabelKeys)(nil),      // 90: spec.Update.KuberPatchNodes.ListOfLabelKeys
-	(*Update_KuberPatchNodes_ListOfAnnotationKeys)(nil), // 91: spec.Update.KuberPatchNodes.ListOfAnnotationKeys
-	(*Update_KuberPatchNodes_MapOfLabels)(nil),          // 92: spec.Update.KuberPatchNodes.MapOfLabels
-	(*Update_KuberPatchNodes_MapOfAnnotations)(nil),     // 93: spec.Update.KuberPatchNodes.MapOfAnnotations
-	(*Update_KuberPatchNodes_RemoveBatch)(nil),          // 94: spec.Update.KuberPatchNodes.RemoveBatch
-	(*Update_KuberPatchNodes_AddBatch)(nil),             // 95: spec.Update.KuberPatchNodes.AddBatch
-	nil,                                                 // 96: spec.Update.KuberPatchNodes.MapOfLabels.LabelsEntry
-	nil,                                                 // 97: spec.Update.KuberPatchNodes.MapOfAnnotations.AnnotationsEntry
-	nil,                                                 // 98: spec.Update.KuberPatchNodes.RemoveBatch.TaintsEntry
-	nil,                                                 // 99: spec.Update.KuberPatchNodes.RemoveBatch.AnnotationsEntry
-	nil,                                                 // 100: spec.Update.KuberPatchNodes.RemoveBatch.LabelsEntry
-	nil,                                                 // 101: spec.Update.KuberPatchNodes.AddBatch.TaintsEntry
-	nil,                                                 // 102: spec.Update.KuberPatchNodes.AddBatch.LabelsEntry
-	nil,                                                 // 103: spec.Update.KuberPatchNodes.AddBatch.AnnotationsEntry
-	(*Update_DeletedK8SNodes_WholeNodePool)(nil), // 104: spec.Update.DeletedK8sNodes.WholeNodePool
-	(*Update_DeletedK8SNodes_Partial)(nil),       // 105: spec.Update.DeletedK8sNodes.Partial
-	nil,                                          // 106: spec.Update.DeletedK8sNodes.Partial.StaticNodeKeysEntry
-	(*Update_TerraformerAddK8SNodes_Existing)(nil), // 107: spec.Update.TerraformerAddK8sNodes.Existing
-	(*Update_TerraformerAddK8SNodes_New)(nil),      // 108: spec.Update.TerraformerAddK8sNodes.New
-	(*TaskResult_Error)(nil),                       // 109: spec.TaskResult.Error
-	(*TaskResult_None)(nil),                        // 110: spec.TaskResult.None
-	(*TaskResult_UpdateState)(nil),                 // 111: spec.TaskResult.UpdateState
-	(*TaskResult_ClearState)(nil),                  // 112: spec.TaskResult.ClearState
-	(*timestamppb.Timestamp)(nil),                  // 113: google.protobuf.Timestamp
-	(*NodePool)(nil),                               // 114: spec.NodePool
-	(*Node)(nil),                                   // 115: spec.Node
-	(*DNS)(nil),                                    // 116: spec.DNS
-	(*Stage)(nil),                                  // 117: spec.Stage
-	(*anypb.Any)(nil),                              // 118: google.protobuf.Any
-	(*AutoscalerConf)(nil),                         // 119: spec.AutoscalerConf
-	(*Taint)(nil),                                  // 120: spec.Taint
+	(*Update_DeletedLoadBalancerNodes)(nil),               // 49: spec.Update.DeletedLoadBalancerNodes
+	(*Update_TerraformerAddLoadBalancerNodes)(nil),        // 50: spec.Update.TerraformerAddLoadBalancerNodes
+	(*Update_AddedLoadBalancerNodes)(nil),                 // 51: spec.Update.AddedLoadBalancerNodes
+	(*Update_DeleteLoadBalancerRoles)(nil),                // 52: spec.Update.DeleteLoadBalancerRoles
+	(*Update_TerraformerAddLoadBalancerRoles)(nil),        // 53: spec.Update.TerraformerAddLoadBalancerRoles
+	(*Update_AddedLoadBalancerRoles)(nil),                 // 54: spec.Update.AddedLoadBalancerRoles
+	(*Update_TerraformerReplaceDns)(nil),                  // 55: spec.Update.TerraformerReplaceDns
+	(*Update_ReplacedDns)(nil),                            // 56: spec.Update.ReplacedDns
+	(*Update_DeleteLoadBalancer)(nil),                     // 57: spec.Update.DeleteLoadBalancer
+	(*Update_ApiEndpoint)(nil),                            // 58: spec.Update.ApiEndpoint
+	(*Update_K8SOnlyApiEndpoint)(nil),                     // 59: spec.Update.K8sOnlyApiEndpoint
+	(*Update_ApiPortOnCluster)(nil),                       // 60: spec.Update.ApiPortOnCluster
+	(*Update_AnsiblerReplaceProxySettings)(nil),           // 61: spec.Update.AnsiblerReplaceProxySettings
+	(*Update_ReplacedProxySettings)(nil),                  // 62: spec.Update.ReplacedProxySettings
+	(*Update_TerraformerReplaceRoleExternalSettings)(nil), // 63: spec.Update.TerraformerReplaceRoleExternalSettings
+	(*Update_ReplacedRoleExternalSettings)(nil),           // 64: spec.Update.ReplacedRoleExternalSettings
+	(*Update_AnsiblerReplaceRoleInternalSettings)(nil),    // 65: spec.Update.AnsiblerReplaceRoleInternalSettings
+	(*Update_ReplacedRoleInternalSettings)(nil),           // 66: spec.Update.ReplacedRoleInternalSettings
+	(*Update_AnsiblerReplaceTargetPools)(nil),             // 67: spec.Update.AnsiblerReplaceTargetPools
+	(*Update_ReplacedTargetPools)(nil),                    // 68: spec.Update.ReplacedTargetPools
+	(*Update_UpgradeVersion)(nil),                         // 69: spec.Update.UpgradeVersion
+	(*Update_ReconcileContainerdConfig)(nil),              // 70: spec.Update.ReconcileContainerdConfig
+	(*Update_KuberPatchNodes)(nil),                        // 71: spec.Update.KuberPatchNodes
+	(*Update_PatchedNodes)(nil),                           // 72: spec.Update.PatchedNodes
+	(*Update_KuberDeleteK8SNodes)(nil),                    // 73: spec.Update.KuberDeleteK8sNodes
+	(*Update_DeletedK8SNodes)(nil),                        // 74: spec.Update.DeletedK8sNodes
+	(*Update_TerraformerAddK8SNodes)(nil),                 // 75: spec.Update.TerraformerAddK8sNodes
+	(*Update_AddedK8SNodes)(nil),                          // 76: spec.Update.AddedK8sNodes
+	(*Update_RetainedNodes)(nil),                          // 77: spec.Update.RetainedNodes
+	nil,                                                   // 78: spec.Update.RetainedNodesEntry
+	(*Update_DeletedLoadBalancerNodes_WholeNodePool)(nil), // 79: spec.Update.DeletedLoadBalancerNodes.WholeNodePool
+	(*Update_DeletedLoadBalancerNodes_Partial)(nil),       // 80: spec.Update.DeletedLoadBalancerNodes.Partial
+	nil, // 81: spec.Update.DeletedLoadBalancerNodes.Partial.StaticNodeKeysEntry
+	(*Update_TerraformerAddLoadBalancerNodes_Existing)(nil), // 82: spec.Update.TerraformerAddLoadBalancerNodes.Existing
+	(*Update_TerraformerAddLoadBalancerNodes_New)(nil),      // 83: spec.Update.TerraformerAddLoadBalancerNodes.New
+	(*Update_AnsiblerReplaceTargetPools_TargetPools)(nil),   // 84: spec.Update.AnsiblerReplaceTargetPools.TargetPools
+	nil, // 85: spec.Update.AnsiblerReplaceTargetPools.RolesEntry
+	(*Update_ReplacedTargetPools_TargetPools)(nil), // 86: spec.Update.ReplacedTargetPools.TargetPools
+	nil, // 87: spec.Update.ReplacedTargetPools.RolesEntry
+	(*Update_KuberPatchNodes_ListOfTaints)(nil),         // 88: spec.Update.KuberPatchNodes.ListOfTaints
+	(*Update_KuberPatchNodes_ListOfLabelKeys)(nil),      // 89: spec.Update.KuberPatchNodes.ListOfLabelKeys
+	(*Update_KuberPatchNodes_ListOfAnnotationKeys)(nil), // 90: spec.Update.KuberPatchNodes.ListOfAnnotationKeys
+	(*Update_KuberPatchNodes_MapOfLabels)(nil),          // 91: spec.Update.KuberPatchNodes.MapOfLabels
+	(*Update_KuberPatchNodes_MapOfAnnotations)(nil),     // 92: spec.Update.KuberPatchNodes.MapOfAnnotations
+	(*Update_KuberPatchNodes_RemoveBatch)(nil),          // 93: spec.Update.KuberPatchNodes.RemoveBatch
+	(*Update_KuberPatchNodes_AddBatch)(nil),             // 94: spec.Update.KuberPatchNodes.AddBatch
+	nil,                                                 // 95: spec.Update.KuberPatchNodes.MapOfLabels.LabelsEntry
+	nil,                                                 // 96: spec.Update.KuberPatchNodes.MapOfAnnotations.AnnotationsEntry
+	nil,                                                 // 97: spec.Update.KuberPatchNodes.RemoveBatch.TaintsEntry
+	nil,                                                 // 98: spec.Update.KuberPatchNodes.RemoveBatch.AnnotationsEntry
+	nil,                                                 // 99: spec.Update.KuberPatchNodes.RemoveBatch.LabelsEntry
+	nil,                                                 // 100: spec.Update.KuberPatchNodes.AddBatch.TaintsEntry
+	nil,                                                 // 101: spec.Update.KuberPatchNodes.AddBatch.LabelsEntry
+	nil,                                                 // 102: spec.Update.KuberPatchNodes.AddBatch.AnnotationsEntry
+	(*Update_DeletedK8SNodes_WholeNodePool)(nil), // 103: spec.Update.DeletedK8sNodes.WholeNodePool
+	(*Update_DeletedK8SNodes_Partial)(nil),       // 104: spec.Update.DeletedK8sNodes.Partial
+	nil,                                          // 105: spec.Update.DeletedK8sNodes.Partial.StaticNodeKeysEntry
+	(*Update_TerraformerAddK8SNodes_Existing)(nil), // 106: spec.Update.TerraformerAddK8sNodes.Existing
+	(*Update_TerraformerAddK8SNodes_New)(nil),      // 107: spec.Update.TerraformerAddK8sNodes.New
+	(*TaskResult_Error)(nil),                       // 108: spec.TaskResult.Error
+	(*TaskResult_None)(nil),                        // 109: spec.TaskResult.None
+	(*TaskResult_UpdateState)(nil),                 // 110: spec.TaskResult.UpdateState
+	(*TaskResult_ClearState)(nil),                  // 111: spec.TaskResult.ClearState
+	(*timestamppb.Timestamp)(nil),                  // 112: google.protobuf.Timestamp
+	(*NodePool)(nil),                               // 113: spec.NodePool
+	(*Node)(nil),                                   // 114: spec.Node
+	(*DNS)(nil),                                    // 115: spec.DNS
+	(*Stage)(nil),                                  // 116: spec.Stage
+	(*anypb.Any)(nil),                              // 117: google.protobuf.Any
+	(*AutoscalerConf)(nil),                         // 118: spec.AutoscalerConf
+	(*Taint)(nil),                                  // 119: spec.Taint
 }
 var file_spec_manifest_proto_depIdxs = []int32{
 	15,  // 0: spec.Config.k8sCtx:type_name -> spec.KubernetesContext
 	8,   // 1: spec.Config.manifest:type_name -> spec.Manifest
 	31,  // 2: spec.Config.clusters:type_name -> spec.Config.ClustersEntry
 	3,   // 3: spec.Manifest.state:type_name -> spec.Manifest.State
-	113, // 4: spec.Manifest.stateTimestamp:type_name -> google.protobuf.Timestamp
+	112, // 4: spec.Manifest.stateTimestamp:type_name -> google.protobuf.Timestamp
 	32,  // 5: spec.Counters.k8sAutoscaledNodePoolScaleUpFailed:type_name -> spec.Counters.K8sAutoscaledNodePoolScaleUpFailedEntry
 	33,  // 6: spec.Counters.k8sNodePoolConsecutiveAddNodesFailures:type_name -> spec.Counters.K8sNodePoolConsecutiveAddNodesFailuresEntry
 	34,  // 7: spec.Counters.lbNodePoolConsecutiveAddNodesFailures:type_name -> spec.Counters.LbNodePoolConsecutiveAddNodesFailuresEntry
@@ -6971,12 +6851,12 @@ var file_spec_manifest_proto_depIdxs = []int32{
 	23,  // 10: spec.ClusterState.inFlight:type_name -> spec.TaskEvent
 	9,   // 11: spec.ClusterState.counters:type_name -> spec.Counters
 	35,  // 12: spec.ClusterState.warmNodePoolBuffer:type_name -> spec.ClusterState.WarmNodePoolBufferEntry
-	114, // 13: spec.InfraNodePool.nodepool:type_name -> spec.NodePool
-	115, // 14: spec.InfraNodePool.leaving:type_name -> spec.Node
-	115, // 15: spec.InfraNodePool.destroyable:type_name -> spec.Node
+	113, // 13: spec.InfraNodePool.nodepool:type_name -> spec.NodePool
+	114, // 14: spec.InfraNodePool.leaving:type_name -> spec.Node
+	114, // 15: spec.InfraNodePool.destroyable:type_name -> spec.Node
 	12,  // 16: spec.InfraNodePool.task:type_name -> spec.InfraTask
-	115, // 17: spec.InfraNodePool.building:type_name -> spec.Node
-	115, // 18: spec.InfraNodePool.built:type_name -> spec.Node
+	114, // 17: spec.InfraNodePool.building:type_name -> spec.Node
+	114, // 18: spec.InfraNodePool.built:type_name -> spec.Node
 	4,   // 19: spec.InfraNodePool.phase:type_name -> spec.InfraNodePool.Phase
 	28,  // 20: spec.InfraTask.task:type_name -> spec.Task
 	5,   // 21: spec.InfraTask.status:type_name -> spec.Workflow.Status
@@ -6984,21 +6864,21 @@ var file_spec_manifest_proto_depIdxs = []int32{
 	14,  // 23: spec.Clusters.loadBalancers:type_name -> spec.LoadBalancers
 	19,  // 24: spec.LoadBalancers.clusters:type_name -> spec.LBcluster
 	5,   // 25: spec.FinishedWorkflow.status:type_name -> spec.Workflow.Status
-	113, // 26: spec.FinishedWorkflow.timestamp:type_name -> google.protobuf.Timestamp
+	112, // 26: spec.FinishedWorkflow.timestamp:type_name -> google.protobuf.Timestamp
 	5,   // 27: spec.Workflow.status:type_name -> spec.Workflow.Status
 	16,  // 28: spec.Workflow.previous:type_name -> spec.FinishedWorkflow
 	20,  // 29: spec.K8scluster.clusterInfo:type_name -> spec.ClusterInfo
 	21,  // 30: spec.K8scluster.installationProxy:type_name -> spec.InstallationProxy
 	20,  // 31: spec.LBcluster.clusterInfo:type_name -> spec.ClusterInfo
 	22,  // 32: spec.LBcluster.roles:type_name -> spec.Role
-	116, // 33: spec.LBcluster.dns:type_name -> spec.DNS
-	114, // 34: spec.ClusterInfo.nodePools:type_name -> spec.NodePool
+	115, // 33: spec.LBcluster.dns:type_name -> spec.DNS
+	113, // 34: spec.ClusterInfo.nodePools:type_name -> spec.NodePool
 	0,   // 35: spec.Role.roleType:type_name -> spec.RoleType
 	36,  // 36: spec.Role.settings:type_name -> spec.Role.Settings
-	113, // 37: spec.TaskEvent.timestamp:type_name -> google.protobuf.Timestamp
+	112, // 37: spec.TaskEvent.timestamp:type_name -> google.protobuf.Timestamp
 	1,   // 38: spec.TaskEvent.event:type_name -> spec.Event
 	28,  // 39: spec.TaskEvent.task:type_name -> spec.Task
-	117, // 40: spec.TaskEvent.pipeline:type_name -> spec.Stage
+	116, // 40: spec.TaskEvent.pipeline:type_name -> spec.Stage
 	23,  // 41: spec.TaskEvent.lowerPriority:type_name -> spec.TaskEvent
 	38,  // 42: spec.Unreachable.kubernetes:type_name -> spec.Unreachable.UnreachableNodePools
 	39,  // 43: spec.Unreachable.loadbalancers:type_name -> spec.Unreachable.LoadbalancersEntry
@@ -7007,122 +6887,120 @@ var file_spec_manifest_proto_depIdxs = []int32{
 	41,  // 46: spec.Update.state:type_name -> spec.Update.State
 	42,  // 47: spec.Update.none:type_name -> spec.Update.None
 	47,  // 48: spec.Update.tfAddLoadBalancer:type_name -> spec.Update.TerraformerAddLoadBalancer
-	51,  // 49: spec.Update.tfAddLoadBalancerNodes:type_name -> spec.Update.TerraformerAddLoadBalancerNodes
-	56,  // 50: spec.Update.tfReplaceDns:type_name -> spec.Update.TerraformerReplaceDns
-	76,  // 51: spec.Update.tfAddK8sNodes:type_name -> spec.Update.TerraformerAddK8sNodes
-	54,  // 52: spec.Update.tfAddLoadBalancerRoles:type_name -> spec.Update.TerraformerAddLoadBalancerRoles
-	49,  // 53: spec.Update.tfDeleteLoadBalancerNodes:type_name -> spec.Update.TerraformerDeleteLoadBalancerNodes
-	43,  // 54: spec.Update.tfMoveNodePoolToAutoscaled:type_name -> spec.Update.TerraformerMoveNodePoolToAutoscaled
-	45,  // 55: spec.Update.tfMoveNodePoolFromAutoscaled:type_name -> spec.Update.TerraformerMoveNodePoolFromAutoscaled
-	64,  // 56: spec.Update.tfReplaceRoleExternalSettings:type_name -> spec.Update.TerraformerReplaceRoleExternalSettings
-	62,  // 57: spec.Update.ansReplaceProxy:type_name -> spec.Update.AnsiblerReplaceProxySettings
-	68,  // 58: spec.Update.ansReplaceTargetPools:type_name -> spec.Update.AnsiblerReplaceTargetPools
-	66,  // 59: spec.Update.ansReplaceRoleInternalSettings:type_name -> spec.Update.AnsiblerReplaceRoleInternalSettings
-	72,  // 60: spec.Update.kpatchNodes:type_name -> spec.Update.KuberPatchNodes
-	74,  // 61: spec.Update.kDeleteNodes:type_name -> spec.Update.KuberDeleteK8sNodes
-	48,  // 62: spec.Update.addedLoadBalancer:type_name -> spec.Update.AddedLoadBalancer
-	52,  // 63: spec.Update.addedLoadBalancerNodes:type_name -> spec.Update.AddedLoadBalancerNodes
-	57,  // 64: spec.Update.replacedDns:type_name -> spec.Update.ReplacedDns
-	77,  // 65: spec.Update.addedK8sNodes:type_name -> spec.Update.AddedK8sNodes
-	63,  // 66: spec.Update.replacedProxy:type_name -> spec.Update.ReplacedProxySettings
-	73,  // 67: spec.Update.patchedNodes:type_name -> spec.Update.PatchedNodes
-	55,  // 68: spec.Update.addedLoadBalancerRoles:type_name -> spec.Update.AddedLoadBalancerRoles
-	69,  // 69: spec.Update.replacedTargetPools:type_name -> spec.Update.ReplacedTargetPools
-	44,  // 70: spec.Update.movedNodePoolToAutoscaled:type_name -> spec.Update.MovedNodePoolToAutoscaled
-	46,  // 71: spec.Update.movedNodePoolFromAutoscaled:type_name -> spec.Update.MovedNodePoolFromAutoscaled
-	67,  // 72: spec.Update.replacedRoleInternalSettings:type_name -> spec.Update.ReplacedRoleInternalSettings
-	65,  // 73: spec.Update.replacedRoleExternalSettings:type_name -> spec.Update.ReplacedRoleExternalSettings
-	58,  // 74: spec.Update.deleteLoadBalancer:type_name -> spec.Update.DeleteLoadBalancer
-	75,  // 75: spec.Update.deletedK8sNodes:type_name -> spec.Update.DeletedK8sNodes
-	50,  // 76: spec.Update.deletedLoadBalancerNodes:type_name -> spec.Update.DeletedLoadBalancerNodes
-	53,  // 77: spec.Update.deleteLoadBalancerRoles:type_name -> spec.Update.DeleteLoadBalancerRoles
-	59,  // 78: spec.Update.apiEndpoint:type_name -> spec.Update.ApiEndpoint
-	61,  // 79: spec.Update.clusterApiPort:type_name -> spec.Update.ApiPortOnCluster
-	60,  // 80: spec.Update.k8sApiEndpoint:type_name -> spec.Update.K8sOnlyApiEndpoint
-	70,  // 81: spec.Update.upgradeVersion:type_name -> spec.Update.UpgradeVersion
-	71,  // 82: spec.Update.reconcileContainerdConfig:type_name -> spec.Update.ReconcileContainerdConfig
-	79,  // 83: spec.Update.retainedNodes:type_name -> spec.Update.RetainedNodesEntry
-	18,  // 84: spec.Delete.k8s:type_name -> spec.K8scluster
-	19,  // 85: spec.Delete.loadBalancers:type_name -> spec.LBcluster
-	25,  // 86: spec.Task.create:type_name -> spec.Create
-	26,  // 87: spec.Task.update:type_name -> spec.Update
-	27,  // 88: spec.Task.delete:type_name -> spec.Delete
-	28,  // 89: spec.Work.task:type_name -> spec.Task
-	118, // 90: spec.Work.passes:type_name -> google.protobuf.Any
-	109, // 91: spec.TaskResult.error:type_name -> spec.TaskResult.Error
-	110, // 92: spec.TaskResult.none:type_name -> spec.TaskResult.None
-	111, // 93: spec.TaskResult.update:type_name -> spec.TaskResult.UpdateState
-	112, // 94: spec.TaskResult.clear:type_name -> spec.TaskResult.ClearState
-	10,  // 95: spec.Config.ClustersEntry.value:type_name -> spec.ClusterState
-	11,  // 96: spec.ClusterState.WarmNodePoolBufferEntry.value:type_name -> spec.InfraNodePool
-	40,  // 97: spec.Unreachable.UnreachableNodePools.nodepools:type_name -> spec.Unreachable.UnreachableNodePools.NodepoolsEntry
-	38,  // 98: spec.Unreachable.LoadbalancersEntry.value:type_name -> spec.Unreachable.UnreachableNodePools
-	37,  // 99: spec.Unreachable.UnreachableNodePools.NodepoolsEntry.value:type_name -> spec.Unreachable.ListOfNodeEndpoints
-	18,  // 100: spec.Update.State.k8s:type_name -> spec.K8scluster
-	19,  // 101: spec.Update.State.loadBalancers:type_name -> spec.LBcluster
-	119, // 102: spec.Update.TerraformerMoveNodePoolToAutoscaled.config:type_name -> spec.AutoscalerConf
-	119, // 103: spec.Update.MovedNodePoolFromAutoscaled.config:type_name -> spec.AutoscalerConf
-	19,  // 104: spec.Update.TerraformerAddLoadBalancer.handle:type_name -> spec.LBcluster
-	24,  // 105: spec.Update.TerraformerDeleteLoadBalancerNodes.unreachable:type_name -> spec.Unreachable
-	24,  // 106: spec.Update.DeletedLoadBalancerNodes.unreachable:type_name -> spec.Unreachable
-	80,  // 107: spec.Update.DeletedLoadBalancerNodes.whole:type_name -> spec.Update.DeletedLoadBalancerNodes.WholeNodePool
-	81,  // 108: spec.Update.DeletedLoadBalancerNodes.partial:type_name -> spec.Update.DeletedLoadBalancerNodes.Partial
-	83,  // 109: spec.Update.TerraformerAddLoadBalancerNodes.existing:type_name -> spec.Update.TerraformerAddLoadBalancerNodes.Existing
-	84,  // 110: spec.Update.TerraformerAddLoadBalancerNodes.new:type_name -> spec.Update.TerraformerAddLoadBalancerNodes.New
-	22,  // 111: spec.Update.TerraformerAddLoadBalancerRoles.roles:type_name -> spec.Role
-	116, // 112: spec.Update.TerraformerReplaceDns.dns:type_name -> spec.DNS
-	24,  // 113: spec.Update.DeleteLoadBalancer.unreachable:type_name -> spec.Unreachable
-	2,   // 114: spec.Update.ApiEndpoint.state:type_name -> spec.ApiEndpointChangeState
-	21,  // 115: spec.Update.AnsiblerReplaceProxySettings.proxy:type_name -> spec.InstallationProxy
-	0,   // 116: spec.Update.TerraformerReplaceRoleExternalSettings.roleType:type_name -> spec.RoleType
-	36,  // 117: spec.Update.AnsiblerReplaceRoleInternalSettings.settings:type_name -> spec.Role.Settings
-	86,  // 118: spec.Update.AnsiblerReplaceTargetPools.roles:type_name -> spec.Update.AnsiblerReplaceTargetPools.RolesEntry
-	88,  // 119: spec.Update.ReplacedTargetPools.roles:type_name -> spec.Update.ReplacedTargetPools.RolesEntry
-	95,  // 120: spec.Update.KuberPatchNodes.add:type_name -> spec.Update.KuberPatchNodes.AddBatch
-	94,  // 121: spec.Update.KuberPatchNodes.remove:type_name -> spec.Update.KuberPatchNodes.RemoveBatch
-	24,  // 122: spec.Update.KuberDeleteK8sNodes.unreachable:type_name -> spec.Unreachable
-	24,  // 123: spec.Update.DeletedK8sNodes.unreachable:type_name -> spec.Unreachable
-	104, // 124: spec.Update.DeletedK8sNodes.whole:type_name -> spec.Update.DeletedK8sNodes.WholeNodePool
-	105, // 125: spec.Update.DeletedK8sNodes.partial:type_name -> spec.Update.DeletedK8sNodes.Partial
-	107, // 126: spec.Update.TerraformerAddK8sNodes.existing:type_name -> spec.Update.TerraformerAddK8sNodes.Existing
-	108, // 127: spec.Update.TerraformerAddK8sNodes.new:type_name -> spec.Update.TerraformerAddK8sNodes.New
-	114, // 128: spec.Update.RetainedNodes.nodepools:type_name -> spec.NodePool
-	78,  // 129: spec.Update.RetainedNodesEntry.value:type_name -> spec.Update.RetainedNodes
-	114, // 130: spec.Update.DeletedLoadBalancerNodes.WholeNodePool.nodepool:type_name -> spec.NodePool
-	115, // 131: spec.Update.DeletedLoadBalancerNodes.Partial.nodes:type_name -> spec.Node
-	82,  // 132: spec.Update.DeletedLoadBalancerNodes.Partial.staticNodeKeys:type_name -> spec.Update.DeletedLoadBalancerNodes.Partial.StaticNodeKeysEntry
-	115, // 133: spec.Update.TerraformerAddLoadBalancerNodes.Existing.nodes:type_name -> spec.Node
-	114, // 134: spec.Update.TerraformerAddLoadBalancerNodes.New.nodepool:type_name -> spec.NodePool
-	85,  // 135: spec.Update.AnsiblerReplaceTargetPools.RolesEntry.value:type_name -> spec.Update.AnsiblerReplaceTargetPools.TargetPools
-	87,  // 136: spec.Update.ReplacedTargetPools.RolesEntry.value:type_name -> spec.Update.ReplacedTargetPools.TargetPools
-	120, // 137: spec.Update.KuberPatchNodes.ListOfTaints.taints:type_name -> spec.Taint
-	96,  // 138: spec.Update.KuberPatchNodes.MapOfLabels.labels:type_name -> spec.Update.KuberPatchNodes.MapOfLabels.LabelsEntry
-	97,  // 139: spec.Update.KuberPatchNodes.MapOfAnnotations.annotations:type_name -> spec.Update.KuberPatchNodes.MapOfAnnotations.AnnotationsEntry
-	98,  // 140: spec.Update.KuberPatchNodes.RemoveBatch.taints:type_name -> spec.Update.KuberPatchNodes.RemoveBatch.TaintsEntry
-	99,  // 141: spec.Update.KuberPatchNodes.RemoveBatch.annotations:type_name -> spec.Update.KuberPatchNodes.RemoveBatch.AnnotationsEntry
-	100, // 142: spec.Update.KuberPatchNodes.RemoveBatch.labels:type_name -> spec.Update.KuberPatchNodes.RemoveBatch.LabelsEntry
-	101, // 143: spec.Update.KuberPatchNodes.AddBatch.taints:type_name -> spec.Update.KuberPatchNodes.AddBatch.TaintsEntry
-	102, // 144: spec.Update.KuberPatchNodes.AddBatch.labels:type_name -> spec.Update.KuberPatchNodes.AddBatch.LabelsEntry
-	103, // 145: spec.Update.KuberPatchNodes.AddBatch.annotations:type_name -> spec.Update.KuberPatchNodes.AddBatch.AnnotationsEntry
-	89,  // 146: spec.Update.KuberPatchNodes.RemoveBatch.TaintsEntry.value:type_name -> spec.Update.KuberPatchNodes.ListOfTaints
-	91,  // 147: spec.Update.KuberPatchNodes.RemoveBatch.AnnotationsEntry.value:type_name -> spec.Update.KuberPatchNodes.ListOfAnnotationKeys
-	90,  // 148: spec.Update.KuberPatchNodes.RemoveBatch.LabelsEntry.value:type_name -> spec.Update.KuberPatchNodes.ListOfLabelKeys
-	89,  // 149: spec.Update.KuberPatchNodes.AddBatch.TaintsEntry.value:type_name -> spec.Update.KuberPatchNodes.ListOfTaints
-	92,  // 150: spec.Update.KuberPatchNodes.AddBatch.LabelsEntry.value:type_name -> spec.Update.KuberPatchNodes.MapOfLabels
-	93,  // 151: spec.Update.KuberPatchNodes.AddBatch.AnnotationsEntry.value:type_name -> spec.Update.KuberPatchNodes.MapOfAnnotations
-	114, // 152: spec.Update.DeletedK8sNodes.WholeNodePool.nodepool:type_name -> spec.NodePool
-	115, // 153: spec.Update.DeletedK8sNodes.Partial.nodes:type_name -> spec.Node
-	106, // 154: spec.Update.DeletedK8sNodes.Partial.staticNodeKeys:type_name -> spec.Update.DeletedK8sNodes.Partial.StaticNodeKeysEntry
-	115, // 155: spec.Update.TerraformerAddK8sNodes.Existing.nodes:type_name -> spec.Node
-	114, // 156: spec.Update.TerraformerAddK8sNodes.New.nodepool:type_name -> spec.NodePool
-	6,   // 157: spec.TaskResult.Error.kind:type_name -> spec.TaskResult.Error.Kind
-	18,  // 158: spec.TaskResult.UpdateState.k8s:type_name -> spec.K8scluster
-	14,  // 159: spec.TaskResult.UpdateState.loadBalancers:type_name -> spec.LoadBalancers
-	160, // [160:160] is the sub-list for method output_type
-	160, // [160:160] is the sub-list for method input_type
-	160, // [160:160] is the sub-list for extension type_name
-	160, // [160:160] is the sub-list for extension extendee
-	0,   // [0:160] is the sub-list for field type_name
+	50,  // 49: spec.Update.tfAddLoadBalancerNodes:type_name -> spec.Update.TerraformerAddLoadBalancerNodes
+	55,  // 50: spec.Update.tfReplaceDns:type_name -> spec.Update.TerraformerReplaceDns
+	75,  // 51: spec.Update.tfAddK8sNodes:type_name -> spec.Update.TerraformerAddK8sNodes
+	53,  // 52: spec.Update.tfAddLoadBalancerRoles:type_name -> spec.Update.TerraformerAddLoadBalancerRoles
+	43,  // 53: spec.Update.tfMoveNodePoolToAutoscaled:type_name -> spec.Update.TerraformerMoveNodePoolToAutoscaled
+	45,  // 54: spec.Update.tfMoveNodePoolFromAutoscaled:type_name -> spec.Update.TerraformerMoveNodePoolFromAutoscaled
+	63,  // 55: spec.Update.tfReplaceRoleExternalSettings:type_name -> spec.Update.TerraformerReplaceRoleExternalSettings
+	61,  // 56: spec.Update.ansReplaceProxy:type_name -> spec.Update.AnsiblerReplaceProxySettings
+	67,  // 57: spec.Update.ansReplaceTargetPools:type_name -> spec.Update.AnsiblerReplaceTargetPools
+	65,  // 58: spec.Update.ansReplaceRoleInternalSettings:type_name -> spec.Update.AnsiblerReplaceRoleInternalSettings
+	71,  // 59: spec.Update.kpatchNodes:type_name -> spec.Update.KuberPatchNodes
+	73,  // 60: spec.Update.kDeleteNodes:type_name -> spec.Update.KuberDeleteK8sNodes
+	48,  // 61: spec.Update.addedLoadBalancer:type_name -> spec.Update.AddedLoadBalancer
+	51,  // 62: spec.Update.addedLoadBalancerNodes:type_name -> spec.Update.AddedLoadBalancerNodes
+	56,  // 63: spec.Update.replacedDns:type_name -> spec.Update.ReplacedDns
+	76,  // 64: spec.Update.addedK8sNodes:type_name -> spec.Update.AddedK8sNodes
+	62,  // 65: spec.Update.replacedProxy:type_name -> spec.Update.ReplacedProxySettings
+	72,  // 66: spec.Update.patchedNodes:type_name -> spec.Update.PatchedNodes
+	54,  // 67: spec.Update.addedLoadBalancerRoles:type_name -> spec.Update.AddedLoadBalancerRoles
+	68,  // 68: spec.Update.replacedTargetPools:type_name -> spec.Update.ReplacedTargetPools
+	44,  // 69: spec.Update.movedNodePoolToAutoscaled:type_name -> spec.Update.MovedNodePoolToAutoscaled
+	46,  // 70: spec.Update.movedNodePoolFromAutoscaled:type_name -> spec.Update.MovedNodePoolFromAutoscaled
+	66,  // 71: spec.Update.replacedRoleInternalSettings:type_name -> spec.Update.ReplacedRoleInternalSettings
+	64,  // 72: spec.Update.replacedRoleExternalSettings:type_name -> spec.Update.ReplacedRoleExternalSettings
+	57,  // 73: spec.Update.deleteLoadBalancer:type_name -> spec.Update.DeleteLoadBalancer
+	74,  // 74: spec.Update.deletedK8sNodes:type_name -> spec.Update.DeletedK8sNodes
+	49,  // 75: spec.Update.deletedLoadBalancerNodes:type_name -> spec.Update.DeletedLoadBalancerNodes
+	52,  // 76: spec.Update.deleteLoadBalancerRoles:type_name -> spec.Update.DeleteLoadBalancerRoles
+	58,  // 77: spec.Update.apiEndpoint:type_name -> spec.Update.ApiEndpoint
+	60,  // 78: spec.Update.clusterApiPort:type_name -> spec.Update.ApiPortOnCluster
+	59,  // 79: spec.Update.k8sApiEndpoint:type_name -> spec.Update.K8sOnlyApiEndpoint
+	69,  // 80: spec.Update.upgradeVersion:type_name -> spec.Update.UpgradeVersion
+	70,  // 81: spec.Update.reconcileContainerdConfig:type_name -> spec.Update.ReconcileContainerdConfig
+	78,  // 82: spec.Update.retainedNodes:type_name -> spec.Update.RetainedNodesEntry
+	18,  // 83: spec.Delete.k8s:type_name -> spec.K8scluster
+	19,  // 84: spec.Delete.loadBalancers:type_name -> spec.LBcluster
+	25,  // 85: spec.Task.create:type_name -> spec.Create
+	26,  // 86: spec.Task.update:type_name -> spec.Update
+	27,  // 87: spec.Task.delete:type_name -> spec.Delete
+	28,  // 88: spec.Work.task:type_name -> spec.Task
+	117, // 89: spec.Work.passes:type_name -> google.protobuf.Any
+	108, // 90: spec.TaskResult.error:type_name -> spec.TaskResult.Error
+	109, // 91: spec.TaskResult.none:type_name -> spec.TaskResult.None
+	110, // 92: spec.TaskResult.update:type_name -> spec.TaskResult.UpdateState
+	111, // 93: spec.TaskResult.clear:type_name -> spec.TaskResult.ClearState
+	10,  // 94: spec.Config.ClustersEntry.value:type_name -> spec.ClusterState
+	11,  // 95: spec.ClusterState.WarmNodePoolBufferEntry.value:type_name -> spec.InfraNodePool
+	40,  // 96: spec.Unreachable.UnreachableNodePools.nodepools:type_name -> spec.Unreachable.UnreachableNodePools.NodepoolsEntry
+	38,  // 97: spec.Unreachable.LoadbalancersEntry.value:type_name -> spec.Unreachable.UnreachableNodePools
+	37,  // 98: spec.Unreachable.UnreachableNodePools.NodepoolsEntry.value:type_name -> spec.Unreachable.ListOfNodeEndpoints
+	18,  // 99: spec.Update.State.k8s:type_name -> spec.K8scluster
+	19,  // 100: spec.Update.State.loadBalancers:type_name -> spec.LBcluster
+	118, // 101: spec.Update.TerraformerMoveNodePoolToAutoscaled.config:type_name -> spec.AutoscalerConf
+	118, // 102: spec.Update.MovedNodePoolFromAutoscaled.config:type_name -> spec.AutoscalerConf
+	19,  // 103: spec.Update.TerraformerAddLoadBalancer.handle:type_name -> spec.LBcluster
+	24,  // 104: spec.Update.DeletedLoadBalancerNodes.unreachable:type_name -> spec.Unreachable
+	79,  // 105: spec.Update.DeletedLoadBalancerNodes.whole:type_name -> spec.Update.DeletedLoadBalancerNodes.WholeNodePool
+	80,  // 106: spec.Update.DeletedLoadBalancerNodes.partial:type_name -> spec.Update.DeletedLoadBalancerNodes.Partial
+	82,  // 107: spec.Update.TerraformerAddLoadBalancerNodes.existing:type_name -> spec.Update.TerraformerAddLoadBalancerNodes.Existing
+	83,  // 108: spec.Update.TerraformerAddLoadBalancerNodes.new:type_name -> spec.Update.TerraformerAddLoadBalancerNodes.New
+	22,  // 109: spec.Update.TerraformerAddLoadBalancerRoles.roles:type_name -> spec.Role
+	115, // 110: spec.Update.TerraformerReplaceDns.dns:type_name -> spec.DNS
+	24,  // 111: spec.Update.DeleteLoadBalancer.unreachable:type_name -> spec.Unreachable
+	2,   // 112: spec.Update.ApiEndpoint.state:type_name -> spec.ApiEndpointChangeState
+	21,  // 113: spec.Update.AnsiblerReplaceProxySettings.proxy:type_name -> spec.InstallationProxy
+	0,   // 114: spec.Update.TerraformerReplaceRoleExternalSettings.roleType:type_name -> spec.RoleType
+	36,  // 115: spec.Update.AnsiblerReplaceRoleInternalSettings.settings:type_name -> spec.Role.Settings
+	85,  // 116: spec.Update.AnsiblerReplaceTargetPools.roles:type_name -> spec.Update.AnsiblerReplaceTargetPools.RolesEntry
+	87,  // 117: spec.Update.ReplacedTargetPools.roles:type_name -> spec.Update.ReplacedTargetPools.RolesEntry
+	94,  // 118: spec.Update.KuberPatchNodes.add:type_name -> spec.Update.KuberPatchNodes.AddBatch
+	93,  // 119: spec.Update.KuberPatchNodes.remove:type_name -> spec.Update.KuberPatchNodes.RemoveBatch
+	24,  // 120: spec.Update.KuberDeleteK8sNodes.unreachable:type_name -> spec.Unreachable
+	24,  // 121: spec.Update.DeletedK8sNodes.unreachable:type_name -> spec.Unreachable
+	103, // 122: spec.Update.DeletedK8sNodes.whole:type_name -> spec.Update.DeletedK8sNodes.WholeNodePool
+	104, // 123: spec.Update.DeletedK8sNodes.partial:type_name -> spec.Update.DeletedK8sNodes.Partial
+	106, // 124: spec.Update.TerraformerAddK8sNodes.existing:type_name -> spec.Update.TerraformerAddK8sNodes.Existing
+	107, // 125: spec.Update.TerraformerAddK8sNodes.new:type_name -> spec.Update.TerraformerAddK8sNodes.New
+	113, // 126: spec.Update.RetainedNodes.nodepools:type_name -> spec.NodePool
+	77,  // 127: spec.Update.RetainedNodesEntry.value:type_name -> spec.Update.RetainedNodes
+	113, // 128: spec.Update.DeletedLoadBalancerNodes.WholeNodePool.nodepool:type_name -> spec.NodePool
+	114, // 129: spec.Update.DeletedLoadBalancerNodes.Partial.nodes:type_name -> spec.Node
+	81,  // 130: spec.Update.DeletedLoadBalancerNodes.Partial.staticNodeKeys:type_name -> spec.Update.DeletedLoadBalancerNodes.Partial.StaticNodeKeysEntry
+	114, // 131: spec.Update.TerraformerAddLoadBalancerNodes.Existing.nodes:type_name -> spec.Node
+	113, // 132: spec.Update.TerraformerAddLoadBalancerNodes.New.nodepool:type_name -> spec.NodePool
+	84,  // 133: spec.Update.AnsiblerReplaceTargetPools.RolesEntry.value:type_name -> spec.Update.AnsiblerReplaceTargetPools.TargetPools
+	86,  // 134: spec.Update.ReplacedTargetPools.RolesEntry.value:type_name -> spec.Update.ReplacedTargetPools.TargetPools
+	119, // 135: spec.Update.KuberPatchNodes.ListOfTaints.taints:type_name -> spec.Taint
+	95,  // 136: spec.Update.KuberPatchNodes.MapOfLabels.labels:type_name -> spec.Update.KuberPatchNodes.MapOfLabels.LabelsEntry
+	96,  // 137: spec.Update.KuberPatchNodes.MapOfAnnotations.annotations:type_name -> spec.Update.KuberPatchNodes.MapOfAnnotations.AnnotationsEntry
+	97,  // 138: spec.Update.KuberPatchNodes.RemoveBatch.taints:type_name -> spec.Update.KuberPatchNodes.RemoveBatch.TaintsEntry
+	98,  // 139: spec.Update.KuberPatchNodes.RemoveBatch.annotations:type_name -> spec.Update.KuberPatchNodes.RemoveBatch.AnnotationsEntry
+	99,  // 140: spec.Update.KuberPatchNodes.RemoveBatch.labels:type_name -> spec.Update.KuberPatchNodes.RemoveBatch.LabelsEntry
+	100, // 141: spec.Update.KuberPatchNodes.AddBatch.taints:type_name -> spec.Update.KuberPatchNodes.AddBatch.TaintsEntry
+	101, // 142: spec.Update.KuberPatchNodes.AddBatch.labels:type_name -> spec.Update.KuberPatchNodes.AddBatch.LabelsEntry
+	102, // 143: spec.Update.KuberPatchNodes.AddBatch.annotations:type_name -> spec.Update.KuberPatchNodes.AddBatch.AnnotationsEntry
+	88,  // 144: spec.Update.KuberPatchNodes.RemoveBatch.TaintsEntry.value:type_name -> spec.Update.KuberPatchNodes.ListOfTaints
+	90,  // 145: spec.Update.KuberPatchNodes.RemoveBatch.AnnotationsEntry.value:type_name -> spec.Update.KuberPatchNodes.ListOfAnnotationKeys
+	89,  // 146: spec.Update.KuberPatchNodes.RemoveBatch.LabelsEntry.value:type_name -> spec.Update.KuberPatchNodes.ListOfLabelKeys
+	88,  // 147: spec.Update.KuberPatchNodes.AddBatch.TaintsEntry.value:type_name -> spec.Update.KuberPatchNodes.ListOfTaints
+	91,  // 148: spec.Update.KuberPatchNodes.AddBatch.LabelsEntry.value:type_name -> spec.Update.KuberPatchNodes.MapOfLabels
+	92,  // 149: spec.Update.KuberPatchNodes.AddBatch.AnnotationsEntry.value:type_name -> spec.Update.KuberPatchNodes.MapOfAnnotations
+	113, // 150: spec.Update.DeletedK8sNodes.WholeNodePool.nodepool:type_name -> spec.NodePool
+	114, // 151: spec.Update.DeletedK8sNodes.Partial.nodes:type_name -> spec.Node
+	105, // 152: spec.Update.DeletedK8sNodes.Partial.staticNodeKeys:type_name -> spec.Update.DeletedK8sNodes.Partial.StaticNodeKeysEntry
+	114, // 153: spec.Update.TerraformerAddK8sNodes.Existing.nodes:type_name -> spec.Node
+	113, // 154: spec.Update.TerraformerAddK8sNodes.New.nodepool:type_name -> spec.NodePool
+	6,   // 155: spec.TaskResult.Error.kind:type_name -> spec.TaskResult.Error.Kind
+	18,  // 156: spec.TaskResult.UpdateState.k8s:type_name -> spec.K8scluster
+	14,  // 157: spec.TaskResult.UpdateState.loadBalancers:type_name -> spec.LoadBalancers
+	158, // [158:158] is the sub-list for method output_type
+	158, // [158:158] is the sub-list for method input_type
+	158, // [158:158] is the sub-list for extension type_name
+	158, // [158:158] is the sub-list for extension extendee
+	0,   // [0:158] is the sub-list for field type_name
 }
 
 func init() { file_spec_manifest_proto_init() }
@@ -7141,7 +7019,6 @@ func file_spec_manifest_proto_init() {
 		(*Update_TfReplaceDns)(nil),
 		(*Update_TfAddK8SNodes)(nil),
 		(*Update_TfAddLoadBalancerRoles)(nil),
-		(*Update_TfDeleteLoadBalancerNodes)(nil),
 		(*Update_TfMoveNodePoolToAutoscaled)(nil),
 		(*Update_TfMoveNodePoolFromAutoscaled)(nil),
 		(*Update_TfReplaceRoleExternalSettings)(nil),
@@ -7182,36 +7059,35 @@ func file_spec_manifest_proto_init() {
 		(*TaskResult_Update)(nil),
 		(*TaskResult_Clear)(nil),
 	}
-	file_spec_manifest_proto_msgTypes[42].OneofWrappers = []any{}
-	file_spec_manifest_proto_msgTypes[43].OneofWrappers = []any{
+	file_spec_manifest_proto_msgTypes[42].OneofWrappers = []any{
 		(*Update_DeletedLoadBalancerNodes_Whole)(nil),
 		(*Update_DeletedLoadBalancerNodes_Partial_)(nil),
 	}
-	file_spec_manifest_proto_msgTypes[44].OneofWrappers = []any{
+	file_spec_manifest_proto_msgTypes[43].OneofWrappers = []any{
 		(*Update_TerraformerAddLoadBalancerNodes_Existing_)(nil),
 		(*Update_TerraformerAddLoadBalancerNodes_New_)(nil),
 	}
+	file_spec_manifest_proto_msgTypes[48].OneofWrappers = []any{}
 	file_spec_manifest_proto_msgTypes[49].OneofWrappers = []any{}
 	file_spec_manifest_proto_msgTypes[50].OneofWrappers = []any{}
-	file_spec_manifest_proto_msgTypes[51].OneofWrappers = []any{}
-	file_spec_manifest_proto_msgTypes[67].OneofWrappers = []any{}
-	file_spec_manifest_proto_msgTypes[68].OneofWrappers = []any{
+	file_spec_manifest_proto_msgTypes[66].OneofWrappers = []any{}
+	file_spec_manifest_proto_msgTypes[67].OneofWrappers = []any{
 		(*Update_DeletedK8SNodes_Whole)(nil),
 		(*Update_DeletedK8SNodes_Partial_)(nil),
 	}
-	file_spec_manifest_proto_msgTypes[69].OneofWrappers = []any{
+	file_spec_manifest_proto_msgTypes[68].OneofWrappers = []any{
 		(*Update_TerraformerAddK8SNodes_Existing_)(nil),
 		(*Update_TerraformerAddK8SNodes_New_)(nil),
 	}
+	file_spec_manifest_proto_msgTypes[103].OneofWrappers = []any{}
 	file_spec_manifest_proto_msgTypes[104].OneofWrappers = []any{}
-	file_spec_manifest_proto_msgTypes[105].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_spec_manifest_proto_rawDesc), len(file_spec_manifest_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   106,
+			NumMessages:   105,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

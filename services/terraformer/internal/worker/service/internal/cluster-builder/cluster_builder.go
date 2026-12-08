@@ -145,15 +145,7 @@ func (c *ClusterBuilder) Init(log zerolog.Logger, dynamic []*spec.NodePool, opti
 	usedProviders := make(map[string]ProviderBlock, len(dynamic))
 
 	for g, group := range commoninfra.GroupNodePools(c.inner.dynamic) {
-		var providers map[string]ProviderBlock
-		if err = ensureTemplates(c.ClusterId, group); err != nil {
-			return err
-		}
-		providers, err = readProviderVersion(c.ClusterId, group)
-		if err != nil {
-			return err
-		}
-		if err = mergeProviderVersions(usedProviders, providers, c.inner.log); err != nil {
+		if err = c.prepareTemplates(usedProviders, group); err != nil {
 			return err
 		}
 		if err = c.generateCommonNetworking(group); err != nil {
@@ -176,15 +168,7 @@ func (c *ClusterBuilder) Init(log zerolog.Logger, dynamic []*spec.NodePool, opti
 	}
 
 	for _, group := range optional {
-		var providers map[string]ProviderBlock
-		if err = ensureTemplates(c.ClusterId, group); err != nil {
-			return err
-		}
-		providers, err = readProviderVersion(c.ClusterId, group)
-		if err != nil {
-			return err
-		}
-		if err = mergeProviderVersions(usedProviders, providers, c.inner.log); err != nil {
+		if err = c.prepareTemplates(usedProviders, group); err != nil {
 			return err
 		}
 		if err = c.generateCommonNetworkingProviders(group); err != nil {
@@ -668,18 +652,27 @@ func tinit(log zerolog.Logger, tofu tofu.Terraform, inputManifest, stateFileKey 
 	return tofu.Init()
 }
 
+// prepareTemplates downloads the templates of the group and merges the provider versions they use
+// into the used ones.
+func (c *ClusterBuilder) prepareTemplates(used map[string]ProviderBlock, group []*spec.NodePool) error {
+	if err := ensureTemplates(c.ClusterId, group); err != nil {
+		return err
+	}
+	providers, err := readProviderVersion(c.ClusterId, group)
+	if err != nil {
+		return err
+	}
+	return mergeProviderVersions(used, providers, c.inner.log)
+}
+
 // templateRegions returns the unique region names and the unique region networks
 // of the nodepools of a single [commoninfra.Group], as expected by the networking templates.
 func templateRegions(sameProviderGroup []*spec.NodePool) ([]string, []extofu.RegionNetwork) {
-	var (
-		r   []string
-		rgn []extofu.RegionNetwork
-	)
-	for _, v := range commoninfra.Regions(sameProviderGroup) {
-		if !slices.Contains(r, v.Region) {
-			r = append(r, v.Region)
-		}
-		rgn = append(rgn, v)
+	rgn := commoninfra.Regions(sameProviderGroup)
+	var r []string
+	for _, v := range rgn {
+		r = append(r, v.Region)
 	}
-	return r, rgn
+	// The regions are sorted by name, so the duplicates are adjacent.
+	return slices.Compact(r), rgn
 }

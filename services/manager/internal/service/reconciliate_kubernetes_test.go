@@ -161,7 +161,6 @@ func TestScheduleDeletionsInNodePoolsPipelineShape(t *testing.T) {
 	tests := []struct {
 		name             string
 		nodepool         *spec.NodePool
-		others           []*spec.NodePool
 		lbs              []*spec.LBcluster
 		diff             NodePoolsDiffResult
 		opts             K8sNodeDeletionOptions
@@ -276,7 +275,7 @@ func TestScheduleDeletionsInNodePoolsPipelineShape(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			te := ScheduleDeletionsInNodePools(deletionClusters(tt.lbs, append([]*spec.NodePool{tt.nodepool}, tt.others...)...), &tt.diff, tt.opts)
+			te := ScheduleDeletionsInNodePools(deletionClusters(tt.lbs, tt.nodepool), &tt.diff, tt.opts)
 			if te == nil {
 				t.Fatal("ScheduleDeletionsInNodePools() = nil, want a task event")
 			}

@@ -1,9 +1,11 @@
 package service
 
 import (
+	"iter"
 	"maps"
 	"slices"
 
+	"github.com/berops/claudie/internal/clusters"
 	"github.com/berops/claudie/internal/commoninfra"
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
@@ -49,10 +51,8 @@ func leave(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.Nod
 }
 
 func loadBalancerNodePools(state *spec.Update_State, handle string) []*spec.NodePool {
-	for _, lb := range state.GetLoadBalancers() {
-		if lb.GetClusterInfo().Id() == handle {
-			return lb.ClusterInfo.NodePools
-		}
+	if i := clusters.IndexLoadbalancerById(handle, state.GetLoadBalancers()); i >= 0 {
+		return state.LoadBalancers[i].ClusterInfo.NodePools
 	}
 	return nil
 }
@@ -81,7 +81,7 @@ func recordInFlight(buffer map[string]*spec.InfraNodePool, inFlight *spec.TaskEv
 				if del.WithNodePool {
 					leave(buffer, k8sID, np, np.Nodes, true)
 				} else {
-					leave(buffer, k8sID, np, nodepools.NodesNamed(np, del.Nodes), false)
+					leave(buffer, k8sID, np, nodepools.CloneTargetNodes(np, del.Nodes), false)
 				}
 			}
 		case *spec.Update_DeletedK8SNodes_:
@@ -197,15 +197,7 @@ func releaseCommitted(buffer map[string]*spec.InfraNodePool, task *spec.Task, cu
 			delete(buffer, key)
 			continue
 		case removed.drains[e.ClusterId]:
-			var leaving []*spec.Node
-			for _, n := range e.Leaving {
-				if whole || removed.removes(e.ClusterId, name, n.Name) {
-					e.Destroyable = append(e.Destroyable, n)
-				} else {
-					leaving = append(leaving, n)
-				}
-			}
-			e.Leaving = leaving
+			e.Leaving = destroyIf(e, e.Leaving, func(n *spec.Node) bool { return whole || removed.removes(e.ClusterId, name, n.Name) })
 			if whole {
 				moveOrLog(e, drainCommitted)
 			}
@@ -261,6 +253,15 @@ func done(e *spec.InfraNodePool) bool {
 	return e.Phase == phaseJoined && e.Task == nil && len(slices.Concat(e.Leaving, e.Destroyable, e.Building, e.Built)) == 0
 }
 
+// findNodePool returns the nodepool of the cluster with the passed in id, or nil if there is no
+// such cluster or nodepool.
+func findNodePool(c *spec.Clusters, clusterID, name string) *spec.NodePool {
+	if nps := clusterNodePools(c, clusterID); nps != nil {
+		return nodepools.FindByName(name, *nps)
+	}
+	return nil
+}
+
 // clusterNodePools returns a pointer to the nodepools of the kubernetes cluster or of the
 // loadbalancer with the passed in id, or nil if there is no such cluster.
 func clusterNodePools(c *spec.Clusters, clusterID string) *[]*spec.NodePool {
@@ -270,10 +271,8 @@ func clusterNodePools(c *spec.Clusters, clusterID string) *[]*spec.NodePool {
 	if c.K8S.ClusterInfo.Id() == clusterID {
 		return &c.K8S.ClusterInfo.NodePools
 	}
-	for _, lb := range c.GetLoadBalancers().GetClusters() {
-		if lb.ClusterInfo.Id() == clusterID {
-			return &lb.ClusterInfo.NodePools
-		}
+	if i := clusters.IndexLoadbalancerById(clusterID, c.GetLoadBalancers().GetClusters()); i >= 0 {
+		return &c.LoadBalancers.Clusters[i].ClusterInfo.NodePools
 	}
 	return nil
 }
@@ -310,10 +309,7 @@ func reusableNodes(buffer map[string]*spec.InfraNodePool, clusterID string, np *
 		return nil
 	}
 	e := buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)]
-	var out []*spec.Node
-	for _, n := range e.GetBuilt() {
-		out = append(out, proto.Clone(n).(*spec.Node))
-	}
+	out := nodepools.CloneNodes(e.GetBuilt())
 	for _, n := range e.GetBuilding() {
 		out = append(out, &spec.Node{Name: n.Name, NodeType: n.NodeType, Status: n.Status})
 	}
@@ -396,20 +392,40 @@ func withoutCarriedNodePools(state, current *spec.Clusters, update *spec.Update)
 // each stage is published.
 func taskNodePools(inFlight *spec.TaskEvent) []*spec.NodePool {
 	var out []*spec.NodePool
-	for te := inFlight; te != nil; te = te.LowerPriority {
-		update := te.GetTask().GetUpdate()
-		out = append(out, update.GetState().GetK8S().GetClusterInfo().GetNodePools()...)
-		for _, lb := range update.GetState().GetLoadBalancers() {
-			out = append(out, lb.GetClusterInfo().GetNodePools()...)
-		}
-		out = append(out,
-			update.GetTfAddK8SNodes().GetNew().GetNodepool(),
-			update.GetTfAddLoadBalancerNodes().GetNew().GetNodepool(),
-			update.GetDeletedK8SNodes().GetWhole().GetNodepool(),
-			update.GetDeletedLoadBalancerNodes().GetWhole().GetNodepool(),
-		)
+	for _, np := range taskNodePoolsByCluster(inFlight) {
+		out = append(out, np)
 	}
-	return slices.DeleteFunc(out, func(np *spec.NodePool) bool { return np == nil })
+	return out
+}
+
+// taskNodePoolsByCluster yields the nodepools the InFlight task, and the tasks it was scheduled
+// in front of, hold in their state or carry in their delta, with the id of their cluster.
+func taskNodePoolsByCluster(inFlight *spec.TaskEvent) iter.Seq2[string, *spec.NodePool] {
+	return func(yield func(string, *spec.NodePool) bool) {
+		visit := func(clusterID string, np *spec.NodePool) bool { return np == nil || yield(clusterID, np) }
+		for te := inFlight; te != nil; te = te.LowerPriority {
+			update := te.GetTask().GetUpdate()
+			k8sID := update.GetState().GetK8S().GetClusterInfo().Id()
+			for _, np := range update.GetState().GetK8S().GetClusterInfo().GetNodePools() {
+				if !visit(k8sID, np) {
+					return
+				}
+			}
+			for _, lb := range update.GetState().GetLoadBalancers() {
+				for _, np := range lb.GetClusterInfo().GetNodePools() {
+					if !visit(lb.GetClusterInfo().Id(), np) {
+						return
+					}
+				}
+			}
+			if !visit(k8sID, update.GetTfAddK8SNodes().GetNew().GetNodepool()) ||
+				!visit(k8sID, update.GetDeletedK8SNodes().GetWhole().GetNodepool()) ||
+				!visit(update.GetTfAddLoadBalancerNodes().GetHandle(), update.GetTfAddLoadBalancerNodes().GetNew().GetNodepool()) ||
+				!visit(update.GetDeletedLoadBalancerNodes().GetHandle(), update.GetDeletedLoadBalancerNodes().GetWhole().GetNodepool()) {
+				return
+			}
+		}
+	}
 }
 
 // bufferNodePools returns the nodepools of the entries of the buffer.
@@ -427,7 +443,7 @@ func bufferNodePools(buffer map[string]*spec.InfraNodePool) []*spec.NodePool {
 func rotateCredentials(desired *spec.Clusters, nps ...*spec.NodePool) (updated bool) {
 	providers := make(map[string]*spec.Provider)
 	collect := func(nps []*spec.NodePool) {
-		for _, np := range nodepools.Dynamic(nps) {
+		for _, np := range nps {
 			if p := np.GetDynamicNodePool().GetProvider(); p != nil {
 				providers[p.SpecName] = p
 			}
@@ -440,11 +456,8 @@ func rotateCredentials(desired *spec.Clusters, nps ...*spec.NodePool) (updated b
 
 	for _, np := range nps {
 		current := np.GetDynamicNodePool().GetProvider()
-		from, ok := providers[current.GetSpecName()]
-		if current == nil || !ok || current.CredentialsEqual(from) {
-			continue
-		}
-		if current.CopyCredentials(from) {
+		from := providers[current.GetSpecName()]
+		if !current.CredentialsEqual(from) && current.CopyCredentials(from) {
 			updated = true
 		}
 	}

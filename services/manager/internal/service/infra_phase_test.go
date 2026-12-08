@@ -39,9 +39,7 @@ func TestDrainedNodePoolWithoutNodesIsDestroyedAsAWhole(t *testing.T) {
 	draining := bufferState(bufferNodePool("work", "work-1"), bufferNodePool("auto"))
 	drained := bufferState(bufferNodePool("work", "work-1"))
 	id := drained.K8S.ClusterInfo.Id()
-	buffer := make(map[string]*spec.InfraNodePool)
-	recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWholeNodePool(draining, "auto")})
-	releaseCommitted(buffer, kDeleteWholeNodePool(draining, "auto"), drained, true)
+	buffer := drainedWholeNodePool(draining, drained, "auto")
 
 	scheduleInfraTasks(buffer, drained, drained, nil, nil)
 	if !destroysWhole(buffer, id, "auto") {

@@ -23,21 +23,22 @@ import (
 func infraTaskPipeline(task *spec.Task) []*spec.Stage {
 	update := task.GetUpdate()
 	if !builds(update) && !prepares(update) {
-		return []*spec.Stage{updateNodePoolsStage("Destroying VMs of removed nodes")}
+		return []*spec.Stage{{
+			StageKind: &spec.Stage_Terraformer{
+				Terraformer: &spec.StageTerraformer{
+					Description: &spec.StageDescription{
+						About:      "Reconciling infrastructure of nodepool",
+						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+					},
+					SubPasses: []*spec.StageTerraformer_SubPass{{
+						Kind:        spec.StageTerraformer_UPDATE_NODEPOOLS,
+						Description: &spec.StageDescription{About: "Destroying VMs of removed nodes", ErrorLevel: spec.ErrorLevel_ERROR_FATAL},
+					}},
+				},
+			},
+		}}
 	}
-	return []*spec.Stage{updateNodePoolsStage("Spawning VMs for new nodes"), preparationStage(update)}
-}
-
-// infraTaskStage returns the index of the stage of its pipeline the task of the buffer is at.
-func infraTaskStage(task *spec.Task) uint32 {
-	if prepares(task.GetUpdate()) {
-		return 1
-	}
-	return 0
-}
-
-func updateNodePoolsStage(about string) *spec.Stage {
-	return &spec.Stage{
+	return []*spec.Stage{{
 		StageKind: &spec.Stage_Terraformer{
 			Terraformer: &spec.StageTerraformer{
 				Description: &spec.StageDescription{
@@ -46,11 +47,19 @@ func updateNodePoolsStage(about string) *spec.Stage {
 				},
 				SubPasses: []*spec.StageTerraformer_SubPass{{
 					Kind:        spec.StageTerraformer_UPDATE_NODEPOOLS,
-					Description: &spec.StageDescription{About: about, ErrorLevel: spec.ErrorLevel_ERROR_FATAL},
+					Description: &spec.StageDescription{About: "Spawning VMs for new nodes", ErrorLevel: spec.ErrorLevel_ERROR_FATAL},
 				}},
 			},
 		},
+	}, preparationStage(update)}
+}
+
+// infraTaskStage returns the index of the stage of its pipeline the task of the buffer is at.
+func infraTaskStage(task *spec.Task) uint32 {
+	if prepares(task.GetUpdate()) {
+		return 1
 	}
+	return 0
 }
 
 // preparationStage returns the stage preparing the nodes the update builds for joining.
@@ -86,7 +95,7 @@ func preparesWithProxy(update *spec.Update) bool {
 	k8s := update.GetState().GetK8S()
 	if added := update.GetAddedK8SNodes(); added.GetNewNodePool() {
 		k8s = proto.Clone(k8s).(*spec.K8Scluster)
-		k8s.ClusterInfo.NodePools = slices.DeleteFunc(k8s.ClusterInfo.NodePools, func(np *spec.NodePool) bool { return np.Name == added.Nodepool })
+		k8s.ClusterInfo.NodePools = nodepools.DeleteByName(k8s.ClusterInfo.NodePools, added.Nodepool)
 	}
 	return UsesProxy(k8s)
 }
@@ -157,8 +166,13 @@ func settleBuffer(buffer map[string]*spec.InfraNodePool, current, desired *spec.
 // destroyUnlessKept hands the nodes of the entry that are not kept over to be destroyed, and
 // returns the kept ones.
 func destroyUnlessKept(e *spec.InfraNodePool, nodes []*spec.Node, kept []string) []*spec.Node {
+	return destroyIf(e, nodes, func(n *spec.Node) bool { return !slices.Contains(kept, n.Name) })
+}
+
+// destroyIf hands the nodes of the entry matching destroy over to be destroyed, and returns the rest.
+func destroyIf(e *spec.InfraNodePool, nodes []*spec.Node, destroy func(*spec.Node) bool) []*spec.Node {
 	return slices.DeleteFunc(nodes, func(n *spec.Node) bool {
-		if slices.Contains(kept, n.Name) {
+		if !destroy(n) {
 			return false
 		}
 		e.Destroyable = append(e.Destroyable, n)
@@ -168,11 +182,7 @@ func destroyUnlessKept(e *spec.InfraNodePool, nodes []*spec.Node, kept []string)
 
 // desiredNodePool returns the desired nodepool of the entry, if it is the nodepool the buffer holds.
 func desiredNodePool(desired *spec.Clusters, e *spec.InfraNodePool) *spec.NodePool {
-	nps := clusterNodePools(desired, e.ClusterId)
-	if nps == nil {
-		return nil
-	}
-	if np := nodepools.FindByName(e.Nodepool.Name, *nps); np != nil && holdsNodePool(e, np) {
+	if np := findNodePool(desired, e.ClusterId, e.Nodepool.Name); np != nil && holdsNodePool(e, np) {
 		return np
 	}
 	return nil
@@ -183,27 +193,9 @@ func desiredNodePool(desired *spec.Clusters, e *spec.InfraNodePool) *spec.NodePo
 // A nodepool without nodes is returned with an empty list.
 func inFlightNodes(inFlight *spec.TaskEvent) map[string][]string {
 	out := make(map[string][]string)
-	hold := func(clusterID string, np *spec.NodePool) {
-		if np != nil {
-			key := spec.WarmNodePoolBufferKey(clusterID, np.Name)
-			out[key] = append(out[key], nodepools.NodeNames(np.Nodes)...)
-		}
-	}
-	for te := inFlight; te != nil; te = te.LowerPriority {
-		update := te.GetTask().GetUpdate()
-		k8sID := update.GetState().GetK8S().GetClusterInfo().Id()
-		for _, np := range update.GetState().GetK8S().GetClusterInfo().GetNodePools() {
-			hold(k8sID, np)
-		}
-		for _, lb := range update.GetState().GetLoadBalancers() {
-			for _, np := range lb.GetClusterInfo().GetNodePools() {
-				hold(lb.ClusterInfo.Id(), np)
-			}
-		}
-		hold(k8sID, update.GetTfAddK8SNodes().GetNew().GetNodepool())
-		hold(k8sID, update.GetDeletedK8SNodes().GetWhole().GetNodepool())
-		hold(update.GetTfAddLoadBalancerNodes().GetHandle(), update.GetTfAddLoadBalancerNodes().GetNew().GetNodepool())
-		hold(update.GetDeletedLoadBalancerNodes().GetHandle(), update.GetDeletedLoadBalancerNodes().GetWhole().GetNodepool())
+	for clusterID, np := range taskNodePoolsByCluster(inFlight) {
+		key := spec.WarmNodePoolBufferKey(clusterID, np.Name)
+		out[key] = append(out[key], nodepools.NodeNames(np.Nodes)...)
 	}
 	return out
 }
@@ -256,7 +248,7 @@ func scheduleInfraTasks(buffer map[string]*spec.InfraNodePool, current, desired 
 			if !idle(e) || heldForTeardown(buffer, clusterID, np) || len(e.GetDestroyable()) > 0 || changed.of(clusterID, np.Name) {
 				continue
 			}
-			existing := nodepools.FindByName(np.Name, *clusterNodePools(current, clusterID))
+			existing := findNodePool(current, clusterID, np.Name)
 			if existing == nil && !hasCommonInfra(buffer, current, clusterID, np) {
 				continue
 			}
@@ -387,15 +379,13 @@ func changedRolesOf(update *spec.Update) string {
 
 // inCurrent returns whether the current state holds the nodepool of the entry.
 func inCurrent(current *spec.Clusters, e *spec.InfraNodePool) bool {
-	nps := clusterNodePools(current, e.ClusterId)
-	return nps != nil && nodepools.FindByName(e.Nodepool.Name, *nps) != nil
+	return findNodePool(current, e.ClusterId, e.Nodepool.Name) != nil
 }
 
 // stillCurrent returns whether the current state still holds destroyable nodes of the entry,
 // whose VMs must not be destroyed while it does.
 func stillCurrent(current *spec.Clusters, e *spec.InfraNodePool) bool {
-	nps := clusterNodePools(current, e.ClusterId)
-	nodes := nodepools.NodeNames(nodepools.FindByName(e.Nodepool.Name, *nps).GetNodes())
+	nodes := nodepools.NodeNames(findNodePool(current, e.ClusterId, e.Nodepool.Name).GetNodes())
 	return slices.ContainsFunc(e.Destroyable, func(n *spec.Node) bool { return slices.Contains(nodes, n.Name) })
 }
 
@@ -455,16 +445,12 @@ func rebaseOnCurrent(task *spec.Task, current *spec.Clusters) error {
 // buildIntoJoinedNodePool turns the build of a new nodepool of the update into a build of the
 // same nodes into the nodepool of that name the current state holds, if it does.
 func buildIntoJoinedNodePool(update *spec.Update, current *spec.Clusters) {
-	joined := func(clusterID, nodepool string) bool {
-		nps := clusterNodePools(current, clusterID)
-		return nps != nil && nodepools.FindByName(nodepool, *nps) != nil
-	}
 	k8sID := current.GetK8S().GetClusterInfo().Id()
-	if created := update.GetTfAddK8SNodes().GetNew().GetNodepool(); created != nil && joined(k8sID, created.Name) {
+	if created := update.GetTfAddK8SNodes().GetNew().GetNodepool(); created != nil && findNodePool(current, k8sID, created.Name) != nil {
 		setAddedNodes(update, k8sID, created.Name, created.Nodes, nil)
 	}
 	handle := update.GetTfAddLoadBalancerNodes().GetHandle()
-	if created := update.GetTfAddLoadBalancerNodes().GetNew().GetNodepool(); created != nil && joined(handle, created.Name) {
+	if created := update.GetTfAddLoadBalancerNodes().GetNew().GetNodepool(); created != nil && findNodePool(current, handle, created.Name) != nil {
 		setAddedNodes(update, handle, created.Name, created.Nodes, nil)
 	}
 }
@@ -682,16 +668,6 @@ func failInfraTask(buffer map[string]*spec.InfraNodePool, key, description strin
 		e.Destroyable = append(e.Destroyable, e.Building...)
 		e.Building = nil
 	}
-}
-
-// infraTasksFailed returns whether any task of the buffer failed.
-func infraTasksFailed(buffer map[string]*spec.InfraNodePool) bool {
-	for _, e := range buffer {
-		if e.GetTask().GetStatus() == spec.Workflow_ERROR {
-			return true
-		}
-	}
-	return false
 }
 
 // idle returns whether the buffer works on no task of the entry. A failed task is done with.

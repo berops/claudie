@@ -3,7 +3,6 @@ package extofu
 import (
 	"encoding/hex"
 	"fmt"
-	"iter"
 	"path/filepath"
 
 	"github.com/berops/claudie/internal/hash"
@@ -54,27 +53,4 @@ func TemplatesPath(p *spec.Provider) string {
 // Returns the path under which the version of the provider is stored inside the [TemplatePath].
 func TemplatesProviderVersionPath(p *spec.Provider) string {
 	return filepath.Join(TemplatesPath(p), "provider_version.tpl")
-}
-
-// NodePoolsByTemplatesVersion returns an iterator that groups nodepools by provider external templates.
-func NodePoolsByTemplatesVersion(nps []*spec.NodePool) iter.Seq2[string, []*spec.NodePool] {
-	m := make(map[string][]*spec.NodePool)
-
-	for _, nodepool := range nps {
-		np, ok := nodepool.Type.(*spec.NodePool_DynamicNodePool)
-		if !ok {
-			continue
-		}
-
-		p := TemplatesPath(np.DynamicNodePool.Provider)
-		m[p] = append(m[p], nodepool)
-	}
-
-	return func(yield func(string, []*spec.NodePool) bool) {
-		for k, v := range m {
-			if !yield(k, v) {
-				return
-			}
-		}
-	}
 }

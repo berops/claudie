@@ -11,6 +11,16 @@ import (
 	"github.com/berops/claudie/services/manager/internal/store"
 )
 
+// storeWithCluster returns a store holding the manifest named "manifest" with the cluster sim.
+func storeWithCluster(t *testing.T, cluster *store.ClusterState) *store.InMemoryStore {
+	t.Helper()
+	st := store.NewInMemoryStore()
+	if err := st.CreateConfig(context.Background(), &store.Config{Name: "manifest", Clusters: map[string]*store.ClusterState{"sim": cluster}}); err != nil {
+		t.Fatalf("create config: %v", err)
+	}
+	return st
+}
+
 // storedState returns the stored state with the chain of tasks, each scheduled in front of the next.
 func storedState(t *testing.T, current *spec.Clusters, chain ...*spec.Task) *store.ClusterState {
 	t.Helper()
@@ -125,12 +135,9 @@ func processRefusedResult(t *testing.T, kind store.StageKind, resultErr *spec.Ta
 	cluster.InFlight.Pipeline = []store.Stage{{Kind: kind, Description: store.StageDescription{ErrorLevel: spec.ErrorLevel_ERROR_FATAL.String()}}}
 	cluster.State = store.Workflow{Status: spec.Workflow_IN_PROGRESS.String()}
 
-	st := store.NewInMemoryStore()
-	if err := st.CreateConfig(ctx, &store.Config{Name: "manifest", Clusters: map[string]*store.ClusterState{"sim": cluster}}); err != nil {
-		t.Fatalf("create config: %v", err)
-	}
+	st := storeWithCluster(t, cluster)
 
-	refused := buildResult(bufferState(bufferNodePool("work", "work-1")))
+	refused := buildResult(current)
 	refused.GetUpdate().K8S.ClusterInfo.Hash = "refused"
 	refused.Error = resultErr
 	work := Work{InputManifest: "manifest", Cluster: "sim", TaskID: refusedTaskID, Stage: kind, Result: refused}

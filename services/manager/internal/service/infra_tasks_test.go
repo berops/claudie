@@ -27,9 +27,9 @@ func withCount(np *spec.NodePool) *spec.NodePool {
 	return np
 }
 
-func withPublic(np *spec.NodePool, public string) *spec.NodePool {
+func withPublic(np *spec.NodePool) *spec.NodePool {
 	for _, n := range np.Nodes {
-		n.Public = public
+		n.Public = builtPublic
 	}
 	return np
 }
@@ -37,7 +37,7 @@ func withPublic(np *spec.NodePool, public string) *spec.NodePool {
 func withPublicState(state *spec.Clusters) *spec.Clusters {
 	out := proto.Clone(state).(*spec.Clusters)
 	for _, np := range out.K8S.ClusterInfo.NodePools {
-		withPublic(np, builtPublic)
+		withPublic(np)
 	}
 	return out
 }
@@ -625,7 +625,7 @@ func TestScheduleRemoveCommonInfraKeepsOtherNodePoolsBeingRemoved(t *testing.T) 
 	buffer := map[string]*spec.InfraNodePool{spec.WarmNodePoolBufferKey(id, "east"): east, spec.WarmNodePoolBufferKey(id, "west"): west}
 
 	cleanup := ScheduleRemoveCommonInfra(current, buffer, east)
-	if got, want := nodePoolNamesOf(cleanup.GetTask().GetUpdate().GetState().GetK8S().GetClusterInfo().GetNodePools()), []string{"work", "west"}; !slices.Equal(got, want) {
+	if got, want := helperNodepoolNames(cleanup.GetTask().GetUpdate().GetState().GetK8S().GetClusterInfo()), []string{"work", "west"}; !slices.Equal(got, want) {
 		t.Fatalf("nodepools rendered removing the common infrastructure of east = %v, want %v", got, want)
 	}
 }

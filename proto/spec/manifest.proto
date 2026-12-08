@@ -403,36 +403,6 @@ message Update {
     string handle = 1;
   }
 
-  // TerraformerDeleteLoadBalancerNodes is a message that is processed by the
-  // Terraformer service and a result is send back to the Manager, it will consume
-  // the message and further stages will only have a [DeletedLoadBalancerNodes]
-  // message to process.
-  //
-  // Old, "current", state needs to only be present in the Terraformer stage and
-  // all other services need to only see the changes after the deletion for
-  // reconciliation which will already be present in the [State] of the [Update]
-  // message.
-  message TerraformerDeleteLoadBalancerNodes {
-    // Id of the loadbalancer.
-    string handle = 1;
-
-    // Whether the NodePool itself
-    // was deleted from the cluster.
-    // Meaning that all nodes of the
-    // nodepool were deleted.
-    bool withNodePool = 2;
-
-    // Affected Nodepool.
-    string nodepool = 3;
-
-    // Nodes that were deleted.
-    repeated string nodes = 4;
-
-    // Unreachable infrastructure that is optionally set
-    // for the deletion process, in which presense, connecting
-    // to the unreachable infrastructure should be omitted.
-    optional Unreachable unreachable = 5;
-  }
   message DeletedLoadBalancerNodes {
     message WholeNodePool {
       // The nodepool that was deleted from the current
@@ -827,7 +797,6 @@ message Update {
     TerraformerReplaceDns tfReplaceDns = 5;
     TerraformerAddK8sNodes tfAddK8sNodes = 6;
     TerraformerAddLoadBalancerRoles tfAddLoadBalancerRoles = 7;
-    TerraformerDeleteLoadBalancerNodes tfDeleteLoadBalancerNodes = 8;
     TerraformerMoveNodePoolToAutoscaled tfMoveNodePoolToAutoscaled = 9;
     TerraformerMoveNodePoolFromAutoscaled tfMoveNodePoolFromAutoscaled = 10;
     TerraformerReplaceRoleExternalSettings tfReplaceRoleExternalSettings = 12;

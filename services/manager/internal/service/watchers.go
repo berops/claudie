@@ -75,26 +75,15 @@ func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
 			}
 
 			// The buffer works on its tasks across the rounds, which end with the InFlight tasks.
-			anyError = anyError || infraTasksFailed(buffer)
+			anyError = anyError || hasInfraTaskIn(buffer, spec.Workflow_ERROR)
 
-			// Tasks of the buffer whose publishing failed keep the cluster from being done, so
-			// that publishing them is retried on the next tick.
-			unpublished := hasTasksToPublish(buffer)
-
-			if state.State.Status == spec.Workflow_DONE.String() {
-				if !unpublished {
+			// A cluster in error counts as done, as no further work is done with it. Tasks of the buffer
+			// whose publishing failed keep it from being done, so that publishing them is retried.
+			if status := state.State.Status; status == spec.Workflow_DONE.String() || status == spec.Workflow_ERROR.String() {
+				if !hasInfraTaskIn(buffer, spec.Workflow_WAIT_FOR_PICKUP) {
 					clustersDone++
 				}
-				continue clusters
-			}
-
-			if state.State.Status == spec.Workflow_ERROR.String() {
-				// We count as done as no further work will be done with
-				// this cluster even though the state is in error.
-				if !unpublished {
-					clustersDone++
-				}
-				anyError = true
+				anyError = anyError || status == spec.Workflow_ERROR.String()
 				continue clusters
 			}
 
@@ -383,10 +372,10 @@ func (s *Service) WatchForDoneOrErrorDocuments(ctx context.Context) error {
 	return nil
 }
 
-// hasTasksToPublish returns whether any task of the buffer waits to be published.
-func hasTasksToPublish(buffer map[string]*spec.InfraNodePool) bool {
+// hasInfraTaskIn returns whether any task of the buffer has the passed in status.
+func hasInfraTaskIn(buffer map[string]*spec.InfraNodePool, status spec.Workflow_Status) bool {
 	for _, e := range buffer {
-		if e.GetTask().GetStatus() == spec.Workflow_WAIT_FOR_PICKUP {
+		if e.GetTask().GetStatus() == status {
 			return true
 		}
 	}

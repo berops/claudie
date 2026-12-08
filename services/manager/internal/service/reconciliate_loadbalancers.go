@@ -2,7 +2,6 @@ package service
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"time"
 
@@ -272,53 +271,6 @@ type LoadBalancerNodePoolsOptions struct {
 	Built bool
 }
 
-// loadBalancerDnsStage returns the stage pointing the DNS of the loadbalancer to its nodes.
-func loadBalancerDnsStage(about string) *spec.Stage {
-	return &spec.Stage{
-		StageKind: &spec.Stage_Terraformer{
-			Terraformer: &spec.StageTerraformer{
-				Description: &spec.StageDescription{
-					About:      "Reconciling DNS of the load balancer",
-					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-				},
-				SubPasses: []*spec.StageTerraformer_SubPass{
-					{
-						Kind: spec.StageTerraformer_UPDATE_DNS,
-						Description: &spec.StageDescription{
-							About:      about,
-							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-						},
-					},
-				},
-			},
-		},
-	}
-}
-
-// loadBalancerScrapeConfigStage returns the stage reconciling the scrape config of the loadbalancers.
-func loadBalancerScrapeConfigStage() *spec.Stage {
-	return &spec.Stage{
-		StageKind: &spec.Stage_Kuber{
-			Kuber: &spec.StageKuber{
-				Description: &spec.StageDescription{
-					About:      "Configuring kubernetes cluster",
-					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-				},
-				SubPasses: []*spec.StageKuber_SubPass{
-					{
-						Kind: spec.StageKuber_STORE_LB_SCRAPE_CONFIG,
-						Description: &spec.StageDescription{
-							About: "Reconciling scrape config",
-							// Failing to reconcile scrape config is not a fatal error.
-							ErrorLevel: spec.ErrorLevel_ERROR_WARN,
-						},
-					},
-				},
-			},
-		},
-	}
-}
-
 // Schedules a task that will remove nodes/nodepools from the current state of the loadbalancer.
 // The removed nodes are taken out of the DNS of the loadbalancer, the infrastructure of dynamic
 // nodes is destroyed by the buffer once the task commits.
@@ -330,7 +282,25 @@ func ScheduleDeletionLoadBalancerNodePools(
 	diff *NodePoolsDiffResult,
 	opts LoadBalancerNodePoolsOptions,
 ) *spec.TaskEvent {
-	pipeline := []*spec.Stage{loadBalancerDnsStage("Removing the deleted nodes from the DNS")}
+	pipeline := []*spec.Stage{{
+		StageKind: &spec.Stage_Terraformer{
+			Terraformer: &spec.StageTerraformer{
+				Description: &spec.StageDescription{
+					About:      "Reconciling DNS of the load balancer",
+					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+				},
+				SubPasses: []*spec.StageTerraformer_SubPass{
+					{
+						Kind: spec.StageTerraformer_UPDATE_DNS,
+						Description: &spec.StageDescription{
+							About:      "Removing the deleted nodes from the DNS",
+							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+						},
+					},
+				},
+			},
+		},
+	}}
 
 	// The healthcheck within the reconciliation loop will trigger a refresh of
 	// the VPN, unless the proxy is in use, in which case the task also updates
@@ -370,7 +340,26 @@ func ScheduleDeletionLoadBalancerNodePools(
 			},
 		})
 	}
-	pipeline = append(pipeline, loadBalancerScrapeConfigStage())
+	pipeline = append(pipeline, &spec.Stage{
+		StageKind: &spec.Stage_Kuber{
+			Kuber: &spec.StageKuber{
+				Description: &spec.StageDescription{
+					About:      "Configuring kubernetes cluster",
+					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+				},
+				SubPasses: []*spec.StageKuber_SubPass{
+					{
+						Kind: spec.StageKuber_STORE_LB_SCRAPE_CONFIG,
+						Description: &spec.StageDescription{
+							About: "Reconciling scrape config",
+							// Failing to reconcile scrape config is not a fatal error.
+							ErrorLevel: spec.ErrorLevel_ERROR_WARN,
+						},
+					},
+				},
+			},
+		},
+	})
 
 	inFlight := proto.Clone(current).(*spec.Clusters)
 	lb := inFlight.LoadBalancers.Clusters[cid.Index]
@@ -433,38 +422,19 @@ func ScheduleJoinsInLoadBalancerNodePools(
 	opts LoadBalancerNodePoolsOptions,
 ) *spec.TaskEvent {
 	desiredNodePools := desired.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools
-	names := slices.Sorted(maps.Keys(diff.Added))
-	names = append(names, slices.Sorted(maps.Keys(diff.PartiallyAdded))...)
+	names := addedNodePoolNames(diff)
 
 	for _, np := range names {
-		src := nodepools.FindByName(np, desiredNodePools)
-		added, isNew := diff.Added[np]
-		if !isNew {
-			added = diff.PartiallyAdded[np]
-		}
-		built := nodepools.BuiltNodeNames(src, added)
-		empty := isNew && len(src.GetNodes()) == 0 && hasCommonInfra(buffer, current, cid.Id, src) && !heldForTeardown(buffer, cid.Id, src)
-		if len(built) == 0 && !empty {
+		built, isNew, joins := joinableNodes(buffer, current, cid.Id, np, nodepools.FindByName(np, desiredNodePools), diff)
+		if !joins {
 			continue
 		}
-
 		joining := proto.Clone(desired).(*spec.Clusters)
-		sub := NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{np: built}}
-		if isNew {
-			nodepools.KeepNodes(nodepools.FindByName(np, joining.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools), built)
-			sub = NodePoolsDiffResult{Added: NodePoolsViewType{np: built}}
-		}
+		sub := joinDiff(joining.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools, np, built, isNew)
 		return ScheduleAdditionLoadBalancerNodePools(current, joining, cid, did, &sub, opts)
 	}
 
-	for _, np := range names {
-		src := nodepools.FindByName(np, desiredNodePools)
-		if _, isNew := diff.Added[np]; !isNew || src.GetDynamicNodePool() == nil {
-			continue
-		}
-		if hasCommonInfra(buffer, current, cid.Id, src) || heldForTeardown(buffer, cid.Id, src) {
-			continue
-		}
+	if src := nodePoolToRegister(buffer, current, cid.Id, names, desiredNodePools, diff); src != nil {
 		return ScheduleRegisterLoadBalancerNodePool(current, cid.Id, src)
 	}
 	return nil
@@ -609,7 +579,44 @@ func ScheduleAdditionLoadBalancerNodePools(
 		}...)
 	}
 
-	pipeline = append(pipeline, loadBalancerDnsStage("Pointing the DNS to the new nodes"), loadBalancerScrapeConfigStage())
+	pipeline = append(pipeline, &spec.Stage{
+		StageKind: &spec.Stage_Terraformer{
+			Terraformer: &spec.StageTerraformer{
+				Description: &spec.StageDescription{
+					About:      "Reconciling DNS of the load balancer",
+					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+				},
+				SubPasses: []*spec.StageTerraformer_SubPass{
+					{
+						Kind: spec.StageTerraformer_UPDATE_DNS,
+						Description: &spec.StageDescription{
+							About:      "Pointing the DNS to the new nodes",
+							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+						},
+					},
+				},
+			},
+		},
+	}, &spec.Stage{
+		StageKind: &spec.Stage_Kuber{
+			Kuber: &spec.StageKuber{
+				Description: &spec.StageDescription{
+					About:      "Configuring kubernetes cluster",
+					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+				},
+				SubPasses: []*spec.StageKuber_SubPass{
+					{
+						Kind: spec.StageKuber_STORE_LB_SCRAPE_CONFIG,
+						Description: &spec.StageDescription{
+							About: "Reconciling scrape config",
+							// Failing to reconcile scrape config is not a fatal error.
+							ErrorLevel: spec.ErrorLevel_ERROR_WARN,
+						},
+					},
+				},
+			},
+		},
+	})
 
 	inFlight := proto.Clone(current).(*spec.Clusters)
 	update := &spec.Update{State: &spec.Update_State{K8S: inFlight.K8S, LoadBalancers: inFlight.LoadBalancers.Clusters}}

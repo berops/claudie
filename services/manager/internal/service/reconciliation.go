@@ -72,9 +72,7 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 			noop      = isCurrentNil && isDesiredNil && !hasInFlightState
 			isCreate  = isCurrentNil && !isDesiredNil
 			isDestroy = (!isCurrentNil || hasInFlightState) && isDesiredNil
-
-			// isUpdate is set by the event switch when none of the above applies.
-			isUpdate bool
+			isUpdate  = !noop && !isCreate && !isDestroy
 		)
 
 	event_switch:
@@ -165,7 +163,6 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 
 			state.InFlight = ScheduleDeleteCluster(del)
 		default:
-			isUpdate = true
 			if err := managementcluster.StoreKubeconfig(pending.Name, current); err != nil {
 				logger.Err(err).Msg("Failed to store kubeconfig in the management cluster")
 			}
@@ -567,7 +564,7 @@ Failed to extract state from failed 'InFlight' state: %v
 			}
 		}
 		// A task of the buffer that moved to its next stage is published even next to a held task.
-		publishesInfra = publishesInfra || hasTasksToPublish(state.WarmNodePoolBuffer)
+		publishesInfra = publishesInfra || hasInfraTaskIn(state.WarmNodePoolBuffer, spec.Workflow_WAIT_FOR_PICKUP)
 
 		switch clusterResult[cluster] {
 		case Reschedule, NoReschedule:
@@ -898,7 +895,6 @@ func shouldRescheduleInFlight(inFlight *spec.TaskEvent) bool {
 
 		*spec.Update_DeleteLoadBalancer_,
 
-		*spec.Update_TfDeleteLoadBalancerNodes,
 		*spec.Update_DeletedLoadBalancerNodes_,
 
 		*spec.Update_K8SApiEndpoint,

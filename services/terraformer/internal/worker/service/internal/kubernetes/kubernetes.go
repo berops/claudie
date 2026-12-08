@@ -46,21 +46,6 @@ type K8Scluster struct {
 func (k *K8Scluster) Id() string         { return k.Cluster.ClusterInfo.Id() }
 func (k *K8Scluster) IsKubernetes() bool { return true }
 
-// builder returns the builder of the infrastructure of the cluster.
-func (k *K8Scluster) builder() cluster_builder.ClusterBuilder {
-	return cluster_builder.ClusterBuilder{
-		ClusterName:   k.Cluster.ClusterInfo.Name,
-		ClusterHash:   k.Cluster.ClusterInfo.Hash,
-		ClusterId:     k.Cluster.ClusterInfo.Id(),
-		InputManifest: k.ProjectName,
-		Type:          cluster_builder.KubernetesCluster,
-		K8sInfo: cluster_builder.KubernetesClusterInfo{
-			ExportPort6443: k.ExportPort6443,
-		},
-		SpawnProcessLimit: k.SpawnProcessLimit,
-	}
-}
-
 // ReconcileAll reconciles the whole kubernetes cluster with the latest up to date data.
 func (k *K8Scluster) ReconcileAll(ctx context.Context, logger zerolog.Logger) error {
 	logger.Info().Msgf("Reconciling K8S Cluster")
@@ -71,7 +56,17 @@ func (k *K8Scluster) ReconcileAll(ctx context.Context, logger zerolog.Logger) er
 
 	var (
 		dynamic = nodepools.WithRetained(nodepools.Dynamic(k.Cluster.ClusterInfo.NodePools), k.Retained)
-		builder = k.builder()
+		builder = cluster_builder.ClusterBuilder{
+			ClusterName:   k.Cluster.ClusterInfo.Name,
+			ClusterHash:   k.Cluster.ClusterInfo.Hash,
+			ClusterId:     k.Cluster.ClusterInfo.Id(),
+			InputManifest: k.ProjectName,
+			Type:          cluster_builder.KubernetesCluster,
+			K8sInfo: cluster_builder.KubernetesClusterInfo{
+				ExportPort6443: k.ExportPort6443,
+			},
+			SpawnProcessLimit: k.SpawnProcessLimit,
+		}
 	)
 
 	if err := builder.Init(logger, dynamic); err != nil {
@@ -102,7 +97,17 @@ func (k *K8Scluster) DestroyAll(ctx context.Context, logger zerolog.Logger, s3 s
 	}
 
 	dynamic := nodepools.Dynamic(k.Cluster.ClusterInfo.NodePools)
-	builder := k.builder()
+	builder := cluster_builder.ClusterBuilder{
+		ClusterName:   k.Cluster.ClusterInfo.Name,
+		ClusterHash:   k.Cluster.ClusterInfo.Hash,
+		ClusterId:     k.Cluster.ClusterInfo.Id(),
+		InputManifest: k.ProjectName,
+		Type:          cluster_builder.KubernetesCluster,
+		K8sInfo: cluster_builder.KubernetesClusterInfo{
+			ExportPort6443: k.ExportPort6443,
+		},
+		SpawnProcessLimit: k.SpawnProcessLimit,
+	}
 
 	if err := builder.Init(logger, dynamic); err != nil {
 		return cluster_builder.ExplainUnknownCommit(err, builder.ClusterId)
@@ -175,7 +180,17 @@ func (k *K8Scluster) DestroyAll(ctx context.Context, logger zerolog.Logger, s3 s
 
 // ReconcileCommon reconciles common infrastructure for all of the nodepools of the cluster.
 func (c *K8Scluster) ReconcileCommon(_ context.Context, logger zerolog.Logger) error {
-	builder := c.builder()
+	builder := cluster_builder.ClusterBuilder{
+		ClusterName:   c.Cluster.ClusterInfo.Name,
+		ClusterHash:   c.Cluster.ClusterInfo.Hash,
+		ClusterId:     c.Cluster.ClusterInfo.Id(),
+		InputManifest: c.ProjectName,
+		Type:          cluster_builder.KubernetesCluster,
+		K8sInfo: cluster_builder.KubernetesClusterInfo{
+			ExportPort6443: c.ExportPort6443,
+		},
+		SpawnProcessLimit: c.SpawnProcessLimit,
+	}
 
 	dynamic := nodepools.WithRetained(nodepools.Dynamic(c.Cluster.ClusterInfo.NodePools), c.Retained)
 	if err := builder.Init(logger, dynamic); err != nil {
@@ -194,8 +209,18 @@ func (c *K8Scluster) ReconcileCommon(_ context.Context, logger zerolog.Logger) e
 // replace existing resources, see [cluster_builder.ClusterBuilder.ReconcileCommonNoReplace].
 // The removed nodepools, which must no longer be part of the cluster, are only used for
 // generating their providers so that common infrastructure no longer used can be destroyed.
-func (c *K8Scluster) ReconcileCommonNoReplace(_ context.Context, logger zerolog.Logger, added, removed []*spec.NodePool) error {
-	builder := c.builder()
+func (c *K8Scluster) ReconcileCommonNoReplace(logger zerolog.Logger, added, removed []*spec.NodePool) error {
+	builder := cluster_builder.ClusterBuilder{
+		ClusterName:   c.Cluster.ClusterInfo.Name,
+		ClusterHash:   c.Cluster.ClusterInfo.Hash,
+		ClusterId:     c.Cluster.ClusterInfo.Id(),
+		InputManifest: c.ProjectName,
+		Type:          cluster_builder.KubernetesCluster,
+		K8sInfo: cluster_builder.KubernetesClusterInfo{
+			ExportPort6443: c.ExportPort6443,
+		},
+		SpawnProcessLimit: c.SpawnProcessLimit,
+	}
 
 	dynamic := append(nodepools.Dynamic(c.Cluster.ClusterInfo.NodePools), nodepools.Dynamic(added)...)
 	dynamic = nodepools.WithRetained(dynamic, c.Retained)
@@ -210,26 +235,25 @@ func (c *K8Scluster) ReconcileCommonNoReplace(_ context.Context, logger zerolog.
 	return nil
 }
 
-// NodePools reconciles the state of the dynamic nodepools with the passed in names,
-// using the already existing common infrastructure, which is only read. Names that
-// are not dynamic nodepools of the cluster are ignored.
-func (c *K8Scluster) NodePools(ctx context.Context, logger zerolog.Logger, names ...string) error {
-	if c.NodePoolConcurrencyLimit == 0 {
-		c.NodePoolConcurrencyLimit = DefaultNodePoolConcurrencyLimit
-	}
-
+// NodePool reconciles the state of the dynamic nodepool with the passed in name, reading the
+// already existing common infrastructure. A name that is not a dynamic nodepool is ignored.
+func (c *K8Scluster) NodePool(logger zerolog.Logger, name string) error {
 	var (
 		dynamic = nodepools.WithRetained(nodepools.Dynamic(c.Cluster.ClusterInfo.NodePools), c.Retained)
-		builder = c.builder()
-		handles []int
-	)
-
-	for _, name := range names {
-		if idx := nodepools.IndexByName(name, dynamic); idx >= 0 {
-			handles = append(handles, idx)
+		builder = cluster_builder.ClusterBuilder{
+			ClusterName:   c.Cluster.ClusterInfo.Name,
+			ClusterHash:   c.Cluster.ClusterInfo.Hash,
+			ClusterId:     c.Cluster.ClusterInfo.Id(),
+			InputManifest: c.ProjectName,
+			Type:          cluster_builder.KubernetesCluster,
+			K8sInfo: cluster_builder.KubernetesClusterInfo{
+				ExportPort6443: c.ExportPort6443,
+			},
+			SpawnProcessLimit: c.SpawnProcessLimit,
 		}
-	}
-	if len(handles) == 0 {
+		handle = nodepools.IndexByName(name, dynamic)
+	)
+	if handle < 0 {
 		return nil
 	}
 
@@ -243,13 +267,7 @@ func (c *K8Scluster) NodePools(ctx context.Context, logger zerolog.Logger, names
 		return fmt.Errorf("failed to read common nodepool infrastructure: %w", err)
 	}
 
-	group, _ /* ctx Currently not used */ := errgroup.WithContext(ctx)
-	group.SetLimit(c.NodePoolConcurrencyLimit)
-
-	for _, i := range handles {
-		group.Go(func() error { return builder.ReconcileNodePool(out, i) })
-	}
-	return group.Wait()
+	return builder.ReconcileNodePool(out, handle)
 }
 
 // DestroyNodePoolOnly destroys the infrastructure of the passed in nodepool and deletes
@@ -257,7 +275,17 @@ func (c *K8Scluster) NodePools(ctx context.Context, logger zerolog.Logger, names
 // nodepool is no longer part of the [K8Scluster.Cluster]. A missing state file is a no-op.
 func (c *K8Scluster) DestroyNodePoolOnly(ctx context.Context, logger zerolog.Logger, deleted *spec.NodePool, s3 store.S3StateStorage) error {
 	var (
-		builder              = c.builder()
+		builder = cluster_builder.ClusterBuilder{
+			ClusterName:   c.Cluster.ClusterInfo.Name,
+			ClusterHash:   c.Cluster.ClusterInfo.Hash,
+			ClusterId:     c.Cluster.ClusterInfo.Id(),
+			InputManifest: c.ProjectName,
+			Type:          cluster_builder.KubernetesCluster,
+			K8sInfo: cluster_builder.KubernetesClusterInfo{
+				ExportPort6443: c.ExportPort6443,
+			},
+			SpawnProcessLimit: c.SpawnProcessLimit,
+		}
 		nodepoolStateFileKey = store.ObjectKey(builder.InputManifest, cluster_builder.NodePoolStateKey(builder.ClusterId, deleted.Name))
 	)
 

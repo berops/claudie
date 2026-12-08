@@ -9,7 +9,6 @@ import (
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/berops/claudie/services/terraformer/internal/worker/store"
 	"github.com/rs/zerolog/log"
-
 	"golang.org/x/sync/semaphore"
 )
 
