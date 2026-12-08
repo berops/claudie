@@ -407,9 +407,10 @@ func controlQuorumWithout(nodes map[string]*NodeDescription, unreachable []clust
 	return healthy*2 > total
 }
 
-// HealthChecks the Peers of the wireguard network of a random Node.
-// On any error with connecting to the node a non-nil error is returned.
-// If the node has a peer for every other node true is returned otherwise false.
+// HealthChecks the number of Peers of the wireguard network of a random Node.
+// On any error with connecting to the node a non-nil error is returned, otherwise
+// there will always be a non-nil error. If the peers match the expected number true
+// is returned otherwise false.
 func healthCheckVPN(state *spec.Clusters) (bool, error) {
 	nps := state.K8S.ClusterInfo.NodePools
 	for _, lb := range state.LoadBalancers.Clusters {
@@ -456,27 +457,23 @@ func healthCheckVPN(state *spec.Clusters) (bool, error) {
 	// According to the documentation the output of wireguard is safe to be
 	// parsed, even within scripts
 	// https://manpages.debian.org/unstable/wireguard-tools/wg.8.en.html#show
-	// 'all' as a node without the wg0 interface must report no peers, not an error.
-	b, err := session.Output("wg show all allowed-ips")
+	b, err := session.Output("wg show all peers")
 	if err != nil {
 		return false, err
 	}
 
-	// exempt the connected to node.
-	return trackedPeers(string(b), nps) == nodepools.NodeCount(nps)-1, nil
-}
-
-// trackedPeers counts the nodes with a peer in the `wg show all allowed-ips` output.
-// Leftover peers of deleted nodes are not counted, the next VPN update removes them.
-func trackedPeers(allowedIPs string, nps []*spec.NodePool) int {
+	output := strings.TrimSpace(string(b))
 	peers := 0
-	for _, np := range nps {
-		for _, n := range np.Nodes {
-			// The "/" ends the IP, 10.0.0.1 must not match 10.0.0.12.
-			if strings.Contains(allowedIPs, n.Private+"/") {
-				peers++
-			}
+	for _, p := range slices.Collect(strings.SplitSeq(output, "\n")) {
+		// Claudie creates/expectets the peers to be connected on the
+		// wg0 interface, see ansible-playbook templates for configuring
+		// wireguard.
+		if strings.Contains(p, "wg0") {
+			peers += 1
 		}
 	}
-	return peers
+	nodeCount := nodepools.NodeCount(nps)
+
+	// exempt the connected to node.
+	return peers == nodeCount-1, nil
 }
