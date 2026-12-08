@@ -288,8 +288,8 @@ Failed to extract state from failed 'InFlight' state: %v
 			logger.Debug().Msg("Health checking current state")
 
 			hc := HealthCheck(logger, current)
-			if id := current.K8S.ClusterInfo.Id(); lastTask != nil || len(sshUnreachableSince[id]) > 0 {
-				markSSHUnreachableNodes(logger, id, hc)
+			if lastTask != nil || len(state.Counters.NodeSSHUnreachableSince) > 0 {
+				markSSHUnreachableNodes(logger, state.Counters, hc)
 			}
 			diff := Diff(current, localDesired)
 			nodesStatus, err := CheckNodesStatus(logger, current, hc)

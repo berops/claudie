@@ -347,13 +347,9 @@ func HealthCheck(logger zerolog.Logger, state *spec.Clusters) HealthCheckStatus 
 	return result
 }
 
-// When the nodes of each cluster were first seen unreachable via SSH.
-// shortcut: in-memory, a manager restart restarts the grace period.
-var sshUnreachableSince = map[string]map[string]time.Time{}
-
-// markSSHUnreachableNodes tracks the ready nodes that are unreachable via SSH. Dynamic nodes
+// markSSHUnreachableNodes tracks the ready nodes that are unreachable via SSH in the counters. Dynamic nodes
 // are marked as not ready, to be deleted with the other unhealthy nodes after [TimeForNodeDeletion].
-func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthCheckStatus) {
+func markSSHUnreachableNodes(logger zerolog.Logger, counters *spec.Counters, hc HealthCheckStatus) {
 	if hc.ApiEndpoint.Unreachable {
 		// The nodes are unknown, keep what is tracked.
 		return
@@ -374,11 +370,11 @@ func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthC
 	}
 
 	quorum := controlQuorumWithout(hc.Cluster.Nodes, unreachable)
-	since := make(map[string]time.Time, len(unreachable))
+	since := make(map[string]int64, len(unreachable))
 	for _, ep := range unreachable {
 		n := ready[ep]
-		t := cmp.Or(sshUnreachableSince[clusterID][n.K8sName], time.Now())
-		since[n.K8sName] = t
+		t := time.Unix(cmp.Or(counters.NodeSSHUnreachableSince[n.K8sName], time.Now().Unix()), 0)
+		since[n.K8sName] = t.Unix()
 
 		logger.Warn().Msgf("Kubernetes node %q is unreachable via SSH since %s", n.K8sName, t.Format(time.RFC3339))
 		if n.IsStatic || n.IsApiEndpoint || (n.IsControl && !quorum) {
@@ -388,7 +384,7 @@ func markSSHUnreachableNodes(logger zerolog.Logger, clusterID string, hc HealthC
 		n.Ready = false
 		n.LastTransitionTime = &metav1.Time{Time: t}
 	}
-	sshUnreachableSince[clusterID] = since
+	counters.NodeSSHUnreachableSince = since
 }
 
 // controlQuorumWithout reports whether the control nodes form a quorum without the unreachable ones.

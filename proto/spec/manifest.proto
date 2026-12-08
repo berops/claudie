@@ -48,6 +48,9 @@ message Counters {
   // Same as k8sNodePoolConsecutiveAddNodesFailures for loadbalancer nodepools,
   // keyed by "<lb handle>/<nodepool>".
   map<string, int64> lbNodePoolConsecutiveAddNodesFailures = 3;
+  // Unix time, in seconds, a node was first seen unreachable via SSH, keyed by the node name.
+  // Removed when the node is reachable again or leaves the cluster.
+  map<string, int64> nodeSSHUnreachableSince = 4;
 }
 
 message ClusterState {

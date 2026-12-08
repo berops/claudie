@@ -489,6 +489,7 @@ func ConvertToGRPCClusterState(cluster *ClusterState) (*spec.ClusterState, error
 			K8SAutoscaledNodePoolScaleUpFailed:     maps.Clone(cluster.Counters.K8sAutoscaledNodePoolScaleUpFailed),
 			K8SNodePoolConsecutiveAddNodesFailures: maps.Clone(cluster.Counters.K8sNodePoolConsecutiveAddNodesFailures),
 			LbNodePoolConsecutiveAddNodesFailures:  maps.Clone(cluster.Counters.LbNodePoolConsecutiveAddNodesFailures),
+			NodeSSHUnreachableSince:                maps.Clone(cluster.Counters.NodeSSHUnreachableSince),
 		},
 	}
 
@@ -500,6 +501,9 @@ func ConvertToGRPCClusterState(cluster *ClusterState) (*spec.ClusterState, error
 	}
 	if out.Counters.LbNodePoolConsecutiveAddNodesFailures == nil {
 		out.Counters.LbNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
+	}
+	if out.Counters.NodeSSHUnreachableSince == nil {
+		out.Counters.NodeSSHUnreachableSince = make(map[string]int64)
 	}
 
 	return &out, nil
@@ -524,6 +528,7 @@ func ConvertFromGRPCClusterState(cluster *spec.ClusterState) (*ClusterState, err
 			K8sAutoscaledNodePoolScaleUpFailed:     maps.Clone(cluster.GetCounters().GetK8SAutoscaledNodePoolScaleUpFailed()),
 			K8sNodePoolConsecutiveAddNodesFailures: maps.Clone(cluster.GetCounters().GetK8SNodePoolConsecutiveAddNodesFailures()),
 			LbNodePoolConsecutiveAddNodesFailures:  maps.Clone(cluster.GetCounters().GetLbNodePoolConsecutiveAddNodesFailures()),
+			NodeSSHUnreachableSince:                maps.Clone(cluster.GetCounters().GetNodeSSHUnreachableSince()),
 		},
 	}
 
@@ -535,6 +540,9 @@ func ConvertFromGRPCClusterState(cluster *spec.ClusterState) (*ClusterState, err
 	}
 	if out.Counters.LbNodePoolConsecutiveAddNodesFailures == nil {
 		out.Counters.LbNodePoolConsecutiveAddNodesFailures = make(map[string]int64)
+	}
+	if out.Counters.NodeSSHUnreachableSince == nil {
+		out.Counters.NodeSSHUnreachableSince = make(map[string]int64)
 	}
 
 	return &out, nil
