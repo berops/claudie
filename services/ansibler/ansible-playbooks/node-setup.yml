@@ -11,6 +11,9 @@
   become: true
   gather_facts: false
   strategy: mitogen_free
+  module_defaults:
+    ansible.builtin.apt:
+      update_cache_retries: 1
   vars_files:
     - vars/k8s.yaml
   pre_tasks:

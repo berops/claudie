@@ -41,3 +41,15 @@ To further harden Claudie, you may want to deploy our pre-defined network polici
 
 ## Bug fixes
 - Nodes register with the taints of their nodepool, so no pods are scheduled on them before they are tainted [#2287](https://github.com/berops/claudie/pull/2287)
+
+## v0.17.1
+
+## What's Changed
+- Failed attempts to add nodes to a nodepool are counted in the cluster state [#2292](https://github.com/berops/claudie/pull/2292)
+
+  Each failed attempt to add nodes to a Kubernetes or load balancer nodepool is counted, including
+  a new nodepool that fails to build. The count is cleared once adding nodes succeeds, the nodepool
+  is removed, or the cluster matches the InputManifest again. Tools that read the cluster state from
+  Claudie can use it to detect a failed scale-up instead of waiting for a timeout.
+
+  Upgrading needs no migration, and rolling back to `v0.17.0` is supported.

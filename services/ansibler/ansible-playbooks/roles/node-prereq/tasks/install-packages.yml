@@ -13,7 +13,7 @@
     install_recommends: false
     allow_change_held_packages: true
     allow_downgrade: true
-    lock_timeout: 600
+    lock_timeout: 300
   async: 600
   poll: 0
   register: node_packages_job

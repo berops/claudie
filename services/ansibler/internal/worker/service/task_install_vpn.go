@@ -261,6 +261,7 @@ func fixHairpinNAT(vpnInfo *VPNInfo, clusterID, clusterDirectory string, process
 		Inventory:         utils.InventoryFileName,
 		Directory:         clusterDirectory,
 		SpawnProcessLimit: processLimit,
+		RetryCount:        1,
 	}
 
 	if err := ansible.RunAnsiblePlaybook(fmt.Sprintf("NAT hairpin fix - %s", clusterID)); err != nil {
