@@ -133,7 +133,13 @@ func joinableNodes(buffer map[string]*spec.InfraNodePool, current *spec.Clusters
 	if !isNew {
 		added = diff.PartiallyAdded[np]
 	}
-	built = nodepools.BuiltNodeNames(src, added)
+	var withPublicIP []*spec.Node
+	for _, n := range src.GetNodes() {
+		if n.Public != "" {
+			withPublicIP = append(withPublicIP, n)
+		}
+	}
+	built = slices.DeleteFunc(nodepools.NodeNames(withPublicIP), func(name string) bool { return !slices.Contains(added, name) })
 	empty := isNew && len(src.GetNodes()) == 0 && hasCommonInfra(buffer, current, clusterID, src) && !heldForTeardown(buffer, clusterID, src)
 	return built, isNew, len(built) > 0 || empty
 }

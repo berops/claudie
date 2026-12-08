@@ -648,15 +648,3 @@ func KeepNodes(np *spec.NodePool, names []string) {
 		dyn.Count = int32(len(np.Nodes))
 	}
 }
-
-// BuiltNodeNames returns the names in names of the nodes of the nodepool that were built, which
-// have a public endpoint.
-func BuiltNodeNames(np *spec.NodePool, names []string) []string {
-	var out []string
-	for _, n := range np.GetNodes() {
-		if slices.Contains(names, n.Name) && n.Public != "" {
-			out = append(out, n.Name)
-		}
-	}
-	return out
-}
