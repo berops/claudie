@@ -92,15 +92,15 @@ type ClusterState struct {
 // InfraNodePool is an entry of the warm nodepool buffer. The nodepool and the task carry
 // credentials, so they are stored marshalled, as the current state is.
 type InfraNodePool struct {
-	ClusterId   string     `bson:"clusterId"`
-	Nodepool    string     `bson:"nodepool"`
-	Phase       string     `bson:"phase"`
-	Building    []Node     `bson:"building"`
-	Built       []Node     `bson:"built"`
-	Leaving     []Node     `bson:"leaving"`
-	Destroyable []Node     `bson:"destroyable"`
-	Task        *InfraTask `bson:"task"`
-	Prepared    string     `bson:"prepared"`
+	ClusterId              string     `bson:"clusterId"`
+	Nodepool               string     `bson:"nodepool"`
+	Phase                  string     `bson:"phase"`
+	Building               []Node     `bson:"building"`
+	Built                  []Node     `bson:"built"`
+	Leaving                []Node     `bson:"leaving"`
+	Destroyable            []Node     `bson:"destroyable"`
+	Task                   *InfraTask `bson:"task"`
+	PreparationFingerprint string     `bson:"preparationFingerprint"`
 	// NodepoolSpec is the marshalled [spec.NodePool].
 	NodepoolSpec []byte `bson:"nodepoolSpec"`
 }

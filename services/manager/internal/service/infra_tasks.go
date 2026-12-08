@@ -100,36 +100,37 @@ func preparesWithProxy(update *spec.Update) bool {
 	return UsesProxy(k8s)
 }
 
-// preparation returns what nodes of the nodepool are prepared with for joining a kubernetes
-// cluster of the version, using the installation proxy or not.
-func preparation(version string, proxy bool, np *spec.NodePool) string {
+// preparationFingerprint returns the fingerprint of what nodes of the nodepool are prepared with
+// for joining a kubernetes cluster of the version, using the installation proxy or not.
+func preparationFingerprint(version string, proxy bool, np *spec.NodePool) string {
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\n%t\n%s", version, proxy, np.GetContainerdConfig()))
 	return hex.EncodeToString(sum[:])
 }
 
-// preparedBy returns what the update prepares the nodes it adds to the kubernetes cluster with.
-func preparedBy(update *spec.Update) string {
+// preparationFingerprintOf returns the fingerprint of what the update prepares the nodes it adds
+// to the kubernetes cluster with.
+func preparationFingerprintOf(update *spec.Update) string {
 	k8s := update.GetState().GetK8S()
 	np := nodepools.FindByName(update.GetAddedK8SNodes().GetNodepool(), k8s.GetClusterInfo().GetNodePools())
-	return preparation(k8s.GetKubernetes(), preparesWithProxy(update), np)
+	return preparationFingerprint(k8s.GetKubernetes(), preparesWithProxy(update), np)
 }
 
-// joinPreparation returns what the nodes of the desired nodepool are to be prepared with for an
-// InFlight task to join them into the current kubernetes cluster.
-func joinPreparation(current *spec.Clusters, desired *spec.NodePool) string {
+// joinPreparationFingerprint returns the fingerprint of what the nodes of the desired nodepool are
+// to be prepared with for an InFlight task to join them into the current kubernetes cluster.
+func joinPreparationFingerprint(current *spec.Clusters, desired *spec.NodePool) string {
 	k8s := current.GetK8S()
 	np := desired
 	if existing := nodepools.FindByName(desired.GetName(), k8s.GetClusterInfo().GetNodePools()); existing != nil {
 		np = existing
 	}
-	return preparation(k8s.GetKubernetes(), UsesProxy(k8s), np)
+	return preparationFingerprint(k8s.GetKubernetes(), UsesProxy(k8s), np)
 }
 
 // staleBuild returns whether the built nodes of the entry were prepared with other than what
 // joining them into the current kubernetes cluster as nodes of the desired nodepool needs.
 func staleBuild(current *spec.Clusters, e *spec.InfraNodePool, desired *spec.NodePool) bool {
 	k8s := e.GetClusterId() == current.GetK8S().GetClusterInfo().Id()
-	return k8s && desired != nil && len(e.GetBuilt()) > 0 && e.GetPrepared() != joinPreparation(current, desired)
+	return k8s && desired != nil && len(e.GetBuilt()) > 0 && e.GetPreparationFingerprint() != joinPreparationFingerprint(current, desired)
 }
 
 // settleBuffer abandons the nodepools being added that are neither desired nor part of the
@@ -601,11 +602,11 @@ func recordBuilt(e *spec.InfraNodePool, task *spec.Task) error {
 	}
 
 	if update := task.GetUpdate(); update.GetAddedK8SNodes() != nil {
-		switch prepared := preparedBy(update); {
+		switch fingerprint := preparationFingerprintOf(update); {
 		case len(e.Built) == 0:
-			e.Prepared = prepared
-		case e.Prepared != prepared:
-			e.Prepared = ""
+			e.PreparationFingerprint = fingerprint
+		case e.PreparationFingerprint != fingerprint:
+			e.PreparationFingerprint = ""
 		}
 	}
 

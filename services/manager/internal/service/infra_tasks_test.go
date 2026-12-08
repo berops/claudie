@@ -250,10 +250,10 @@ func TestStaleBuiltNodesAnInFlightTaskJoinsAreKept(t *testing.T) {
 	current := bufferState(withCount(bufferNodePool("work", "work-1")))
 	id := current.K8S.ClusterInfo.Id()
 	buffer := map[string]*spec.InfraNodePool{spec.WarmNodePoolBufferKey(id, "work"): {
-		ClusterId: id,
-		Nodepool:  nodepools.WithoutNodes(current.K8S.ClusterInfo.NodePools[0]),
-		Built:     []*spec.Node{{Name: "work-2"}},
-		Prepared:  "stale",
+		ClusterId:              id,
+		Nodepool:               nodepools.WithoutNodes(current.K8S.ClusterInfo.NodePools[0]),
+		Built:                  []*spec.Node{{Name: "work-2"}},
+		PreparationFingerprint: "stale",
 	}}
 	joining := bufferState(withCount(bufferNodePool("work", "work-1", "work-2")))
 	join := &spec.TaskEvent{Task: stateUpdateTask(joining, func(*spec.Update) {})}
@@ -525,10 +525,10 @@ func TestScheduleJoinsInNodePoolsSkipsStaleBuilds(t *testing.T) {
 	desired.K8S.ClusterInfo.NodePools[0].Nodes[1].Public = builtPublic
 	id := current.K8S.ClusterInfo.Id()
 	buffer := map[string]*spec.InfraNodePool{spec.WarmNodePoolBufferKey(id, "work"): {
-		ClusterId: id,
-		Nodepool:  nodepools.WithoutNodes(current.K8S.ClusterInfo.NodePools[0]),
-		Built:     []*spec.Node{{Name: "work-2", Public: builtPublic}},
-		Prepared:  "stale",
+		ClusterId:              id,
+		Nodepool:               nodepools.WithoutNodes(current.K8S.ClusterInfo.NodePools[0]),
+		Built:                  []*spec.Node{{Name: "work-2", Public: builtPublic}},
+		PreparationFingerprint: "stale",
 	}}
 	diff := NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{"work": {"work-2"}}}
 
@@ -724,7 +724,7 @@ func TestNodesBuiltIntoANodePoolAwaitingARollingUpdateAreBuiltWithItsCurrentTemp
 
 	scheduleInfraTasks(buffer, current, desired, nil, nil)
 	e := buffer[key]
-	e.Built, e.Building, e.Task, e.Prepared = e.Building, nil, nil, joinPreparation(current, desired.K8S.ClusterInfo.NodePools[0])
+	e.Built, e.Building, e.Task, e.PreparationFingerprint = e.Building, nil, nil, joinPreparationFingerprint(current, desired.K8S.ClusterInfo.NodePools[0])
 	settleBuffer(buffer, current, desired, nil)
 	scheduleInfraTasks(buffer, current, desired, nil, nil)
 

@@ -739,10 +739,10 @@ type InfraNodePool struct {
 	Built []*Node `protobuf:"bytes,9,rep,name=built,proto3" json:"built,omitempty"`
 	// Where the nodepool is in its lifecycle.
 	Phase InfraNodePool_Phase `protobuf:"varint,11,opt,name=phase,proto3,enum=spec.InfraNodePool_Phase" json:"phase,omitempty"`
-	// What the built nodes of a kubernetes nodepool were prepared with for joining.
-	Prepared      string `protobuf:"bytes,12,opt,name=prepared,proto3" json:"prepared,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Fingerprint of what the built nodes of a kubernetes nodepool were prepared with for joining.
+	PreparationFingerprint string `protobuf:"bytes,12,opt,name=preparationFingerprint,proto3" json:"preparationFingerprint,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *InfraNodePool) Reset() {
@@ -831,9 +831,9 @@ func (x *InfraNodePool) GetPhase() InfraNodePool_Phase {
 	return InfraNodePool_JOINED
 }
 
-func (x *InfraNodePool) GetPrepared() string {
+func (x *InfraNodePool) GetPreparationFingerprint() string {
 	if x != nil {
-		return x.Prepared
+		return x.PreparationFingerprint
 	}
 	return ""
 }
@@ -6268,7 +6268,7 @@ const file_spec_manifest_proto_rawDesc = "" +
 	"\x12warmNodePoolBuffer\x18\a \x03(\v2*.spec.ClusterState.WarmNodePoolBufferEntryR\x12warmNodePoolBuffer\x1aZ\n" +
 	"\x17WarmNodePoolBufferEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12)\n" +
-	"\x05value\x18\x02 \x01(\v2\x13.spec.InfraNodePoolR\x05value:\x028\x01\"\xc7\x03\n" +
+	"\x05value\x18\x02 \x01(\v2\x13.spec.InfraNodePoolR\x05value:\x028\x01\"\xe3\x03\n" +
 	"\rInfraNodePool\x12\x1c\n" +
 	"\tclusterId\x18\x01 \x01(\tR\tclusterId\x12*\n" +
 	"\bnodepool\x18\x02 \x01(\v2\x0e.spec.NodePoolR\bnodepool\x12$\n" +
@@ -6281,8 +6281,8 @@ const file_spec_manifest_proto_rawDesc = "" +
 	".spec.NodeR\bbuilding\x12 \n" +
 	"\x05built\x18\t \x03(\v2\n" +
 	".spec.NodeR\x05built\x12/\n" +
-	"\x05phase\x18\v \x01(\x0e2\x19.spec.InfraNodePool.PhaseR\x05phase\x12\x1a\n" +
-	"\bprepared\x18\f \x01(\tR\bprepared\"\\\n" +
+	"\x05phase\x18\v \x01(\x0e2\x19.spec.InfraNodePool.PhaseR\x05phase\x126\n" +
+	"\x16preparationFingerprint\x18\f \x01(\tR\x16preparationFingerprint\"\\\n" +
 	"\x05Phase\x12\n" +
 	"\n" +
 	"\x06JOINED\x10\x00\x12\x0f\n" +

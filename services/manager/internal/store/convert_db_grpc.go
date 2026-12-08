@@ -555,13 +555,13 @@ func ConvertToGRPCWarmNodePoolBuffer(buffer []InfraNodePool) (map[string]*spec.I
 	out := make(map[string]*spec.InfraNodePool, len(buffer))
 	for _, e := range buffer {
 		entry := &spec.InfraNodePool{
-			ClusterId:   e.ClusterId,
-			Phase:       spec.InfraNodePool_Phase(spec.InfraNodePool_Phase_value[e.Phase]),
-			Building:    convertToGRPCNodes(e.Building),
-			Built:       convertToGRPCNodes(e.Built),
-			Leaving:     convertToGRPCNodes(e.Leaving),
-			Destroyable: convertToGRPCNodes(e.Destroyable),
-			Prepared:    e.Prepared,
+			ClusterId:              e.ClusterId,
+			Phase:                  spec.InfraNodePool_Phase(spec.InfraNodePool_Phase_value[e.Phase]),
+			Building:               convertToGRPCNodes(e.Building),
+			Built:                  convertToGRPCNodes(e.Built),
+			Leaving:                convertToGRPCNodes(e.Leaving),
+			Destroyable:            convertToGRPCNodes(e.Destroyable),
+			PreparationFingerprint: e.PreparationFingerprint,
 		}
 		if e.NodepoolSpec != nil {
 			entry.Nodepool = new(spec.NodePool)
@@ -596,14 +596,14 @@ func ConvertFromGRPCWarmNodePoolBuffer(buffer map[string]*spec.InfraNodePool) ([
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
 		e := buffer[key]
 		entry := InfraNodePool{
-			ClusterId:   e.GetClusterId(),
-			Nodepool:    e.GetNodepool().GetName(),
-			Phase:       e.GetPhase().String(),
-			Building:    convertFromGRPCNodes(e.GetBuilding()),
-			Built:       convertFromGRPCNodes(e.GetBuilt()),
-			Leaving:     convertFromGRPCNodes(e.GetLeaving()),
-			Destroyable: convertFromGRPCNodes(e.GetDestroyable()),
-			Prepared:    e.GetPrepared(),
+			ClusterId:              e.GetClusterId(),
+			Nodepool:               e.GetNodepool().GetName(),
+			Phase:                  e.GetPhase().String(),
+			Building:               convertFromGRPCNodes(e.GetBuilding()),
+			Built:                  convertFromGRPCNodes(e.GetBuilt()),
+			Leaving:                convertFromGRPCNodes(e.GetLeaving()),
+			Destroyable:            convertFromGRPCNodes(e.GetDestroyable()),
+			PreparationFingerprint: e.GetPreparationFingerprint(),
 		}
 		if np := e.GetNodepool(); np != nil {
 			b, err := marshaller.Marshal(np)

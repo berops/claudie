@@ -100,8 +100,8 @@ message InfraNodePool {
   repeated Node built = 9;
   // Where the nodepool is in its lifecycle.
   Phase phase = 11;
-  // What the built nodes of a kubernetes nodepool were prepared with for joining.
-  string prepared = 12;
+  // Fingerprint of what the built nodes of a kubernetes nodepool were prepared with for joining.
+  string preparationFingerprint = 12;
 }
 
 // InfraTask is a task of the warm nodepool buffer, worked on next to the InFlight task.
