@@ -592,11 +592,14 @@ func PublicEndpoints(nodepools []*spec.NodePool) []string {
 }
 
 // WithoutNodes returns a copy of the nodepool without its nodes, with the count of a dynamic
-// nodepool set to 0.
+// nodepool set to 0 and the node keys of a static nodepool removed.
 func WithoutNodes(np *spec.NodePool) *spec.NodePool {
 	out := cloneWithoutNodes(np)
-	if dyn := out.GetDynamicNodePool(); dyn != nil {
-		dyn.Count = 0
+	switch t := out.GetType().(type) {
+	case *spec.NodePool_DynamicNodePool:
+		t.DynamicNodePool.Count = 0
+	case *spec.NodePool_StaticNodePool:
+		clear(t.StaticNodePool.NodeKeys)
 	}
 	return out
 }
@@ -628,10 +631,19 @@ func CloneNodes(nodes []*spec.Node) []*spec.Node {
 	return out
 }
 
-// KeepNodes keeps only the nodes of the nodepool with a name in names, and sets the count of a
-// dynamic nodepool to the number of nodes kept.
+// KeepNodes keeps only the nodes of the nodepool with a name in names, sets the count of a
+// dynamic nodepool to the number of nodes kept and removes the keys of the other nodes of a
+// static nodepool.
 func KeepNodes(np *spec.NodePool, names []string) {
-	np.Nodes = slices.DeleteFunc(np.Nodes, func(n *spec.Node) bool { return !slices.Contains(names, n.Name) })
+	np.Nodes = slices.DeleteFunc(np.Nodes, func(n *spec.Node) bool {
+		if slices.Contains(names, n.Name) {
+			return false
+		}
+		if s := np.GetStaticNodePool(); s != nil {
+			delete(s.NodeKeys, n.Public)
+		}
+		return true
+	})
 	if dyn := np.GetDynamicNodePool(); dyn != nil {
 		dyn.Count = int32(len(np.Nodes))
 	}
