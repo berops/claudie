@@ -53,3 +53,15 @@ To further harden Claudie, you may want to deploy our pre-defined network polici
   Claudie can use it to detect a failed scale-up instead of waiting for a timeout.
 
   Upgrading needs no migration, and rolling back to `v0.17.0` is supported.
+
+## v0.17.2
+
+## What's Changed
+- Nodes unreachable over SSH are detected by the health check and replaced [#2300](https://github.com/berops/claudie/pull/2300)
+
+  Such a node stays `Ready` in Kubernetes, so Claudie never removed it and it blocked all other tasks of
+  the cluster. A dynamic node is now deleted after `MANAGER_TIME_FOR_NODE_DELETION`, whose default is lowered
+  from `10` to `7` minutes. Static nodes, the API endpoint node and control nodes needed for the etcd quorum are kept.
+- Apt tasks fail fast on unresponsive mirrors [#2296](https://github.com/berops/claudie/pull/2296)
+
+  A mirror that accepts connections but never replies fails the task after about a minute instead of blocking.
