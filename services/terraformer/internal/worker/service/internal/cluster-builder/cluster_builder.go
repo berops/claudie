@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/berops/claudie/internal/commoninfra"
 	"github.com/berops/claudie/internal/extemplates/extofu"
 	"github.com/berops/claudie/internal/fileutils"
 	"github.com/berops/claudie/internal/generics"
@@ -141,10 +140,10 @@ func (c *ClusterBuilder) Init(log zerolog.Logger, dynamic []*spec.NodePool, opti
 		}
 	}()
 
-	optional := maps.Collect(commoninfra.GroupNodePools(optionalProviders))
+	optional := maps.Collect(extofu.NetworkingGroups(optionalProviders))
 	usedProviders := make(map[string]ProviderBlock, len(dynamic))
 
-	for g, group := range commoninfra.GroupNodePools(c.inner.dynamic) {
+	for g, group := range extofu.NetworkingGroups(c.inner.dynamic) {
 		if err = c.prepareTemplates(usedProviders, group); err != nil {
 			return err
 		}
@@ -666,9 +665,9 @@ func (c *ClusterBuilder) prepareTemplates(used map[string]ProviderBlock, group [
 }
 
 // templateRegions returns the unique region names and the unique region networks
-// of the nodepools of a single [commoninfra.Group], as expected by the networking templates.
+// of the nodepools of a single [extofu.NetworkingGroup], as expected by the networking templates.
 func templateRegions(sameProviderGroup []*spec.NodePool) ([]string, []extofu.RegionNetwork) {
-	rgn := commoninfra.Regions(sameProviderGroup)
+	rgn := extofu.RegionNetworks(sameProviderGroup)
 	var r []string
 	for _, v := range rgn {
 		r = append(r, v.Region)

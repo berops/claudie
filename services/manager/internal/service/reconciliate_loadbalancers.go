@@ -7,7 +7,7 @@ import (
 
 	"github.com/berops/claudie/api/manifest"
 	"github.com/berops/claudie/internal/clusters"
-	"github.com/berops/claudie/internal/commoninfra"
+	"github.com/berops/claudie/internal/extemplates/extofu"
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/google/uuid"
@@ -661,7 +661,7 @@ func ScheduleAdditionLoadBalancerNodePools(
 			return task(description)
 		}
 
-		if commoninfra.NeedsCommonInfra(current.LoadBalancers.Clusters[cid.Index].ClusterInfo.NodePools, toAdd) {
+		if extofu.NeedsCommonInfra(current.LoadBalancers.Clusters[cid.Index].ClusterInfo.NodePools, toAdd) {
 			terraform.SubPasses = []*spec.StageTerraformer_SubPass{
 				{
 					Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,

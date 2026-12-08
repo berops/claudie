@@ -1,11 +1,10 @@
-package commoninfra
+package extofu
 
 import (
 	"reflect"
 	"slices"
 	"testing"
 
-	"github.com/berops/claudie/internal/extemplates/extofu"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/stretchr/testify/assert"
 )
@@ -40,7 +39,7 @@ func static(name string) *spec.NodePool {
 	}
 }
 
-func TestGroupNodePools(t *testing.T) {
+func TestNetworkingGroups(t *testing.T) {
 	t.Parallel()
 
 	var (
@@ -57,21 +56,21 @@ func TestGroupNodePools(t *testing.T) {
 		dynamic("d", aws1v1, "us-east-1", ""),
 	}
 
-	var got []Group
+	var got []NetworkingGroup
 	members := map[string][]string{}
-	for g, group := range GroupNodePools(nps) {
+	for g, group := range NetworkingGroups(nps) {
 		got = append(got, g)
 		for _, np := range group {
 			members[g.Fingerprint] = append(members[g.Fingerprint], np.Name)
 		}
 	}
 
-	g1, _ := GroupOf(nps[3]) // aws-1 v1
-	g2, _ := GroupOf(nps[2]) // aws-1 v2
-	g3, _ := GroupOf(nps[0]) // aws-2 v1
+	g1, _ := networkingGroupOf(nps[3]) // aws-1 v1
+	g2, _ := networkingGroupOf(nps[2]) // aws-1 v2
+	g3, _ := networkingGroupOf(nps[0]) // aws-2 v1
 
 	// same spec with different templates tags are two groups, different specs are two groups.
-	assert.Equal(t, []Group{g1, g2, g3}, got)
+	assert.Equal(t, []NetworkingGroup{g1, g2, g3}, got)
 	assert.Equal(t, []string{"c", "d"}, members[g1.Fingerprint])
 	assert.Equal(t, []string{"b"}, members[g2.Fingerprint])
 	assert.Equal(t, []string{"a"}, members[g3.Fingerprint])
@@ -79,14 +78,14 @@ func TestGroupNodePools(t *testing.T) {
 	// deterministic regardless of the input order.
 	reversed := slices.Clone(nps)
 	slices.Reverse(reversed)
-	var again []Group
-	for g := range GroupNodePools(reversed) {
+	var again []NetworkingGroup
+	for g := range NetworkingGroups(reversed) {
 		again = append(again, g)
 	}
 	assert.Equal(t, got, again)
 }
 
-func TestRegions(t *testing.T) {
+func TestRegionNetworks(t *testing.T) {
 	t.Parallel()
 
 	p := provider("os-1", "v1")
@@ -98,11 +97,11 @@ func TestRegions(t *testing.T) {
 		static("s"),
 	}
 
-	assert.Equal(t, []Region{
+	assert.Equal(t, []RegionNetwork{
 		{Region: "RegionOne", ExternalNetwork: "ext"},
 		{Region: "RegionOne", ExternalNetwork: "ext-2"},
 		{Region: "RegionTwo", ExternalNetwork: "ext"},
-	}, Regions(nps))
+	}, RegionNetworks(nps))
 }
 
 func TestNeedsCommonInfra(t *testing.T) {
@@ -151,7 +150,7 @@ func TestNeedsCommonInfra(t *testing.T) {
 }
 
 // TestNetworkingInputsAccountedFor guards [NeedsCommonInfra]. Every input of the
-// networking templates, i.e. every field of [extofu.Networking], must be listed
+// networking templates, i.e. every field of [Networking], must be listed
 // below with how it is accounted for. When a new input is added to the templates
 // decide whether it can change by adding or removing a nodepool. If it can, it
 // must be included in [NeedsCommonInfra], otherwise the manager would skip the
@@ -164,9 +163,9 @@ func TestNetworkingInputsAccountedFor(t *testing.T) {
 		"ClusterData.ClusterName": "ignored: fixed for the lifetime of a cluster",
 		"ClusterData.ClusterHash": "ignored: fixed for the lifetime of a cluster",
 		"ClusterData.ClusterType": "ignored: fixed for the lifetime of a cluster",
-		"Provider":                "Group: spec name, templates path, fingerprint",
-		"Regions":                 "Region.Region",
-		"RegionNetwork":           "Region.Region, Region.ExternalNetwork",
+		"Provider":                "NetworkingGroup: spec name, templates path, fingerprint",
+		"Regions":                 "RegionNetwork.Region",
+		"RegionNetwork":           "RegionNetwork.Region, RegionNetwork.ExternalNetwork",
 		"K8sData":                 "nested, see below",
 		"K8sData.HasAPIServer":    "not changed by nodepool additions/deletions, reconciled by its own task",
 		"LBData":                  "nested, see below",
@@ -179,23 +178,23 @@ func TestNetworkingInputsAccountedFor(t *testing.T) {
 		for f := range typ.Fields() {
 			name := prefix + f.Name
 			fields = append(fields, name)
-			// only descend into the helper structs of the extofu package.
-			if f.Type.Kind() == reflect.Struct && f.Type.PkgPath() == reflect.TypeFor[extofu.Networking]().PkgPath() {
+			// only descend into the helper structs of this package.
+			if f.Type.Kind() == reflect.Struct && f.Type.PkgPath() == reflect.TypeFor[Networking]().PkgPath() {
 				walk(name+".", f.Type)
 			}
 		}
 	}
-	walk("", reflect.TypeFor[extofu.Networking]())
+	walk("", reflect.TypeFor[Networking]())
 
 	for _, f := range fields {
 		if _, ok := accounted[f]; !ok {
-			t.Errorf("extofu.Networking.%s is not accounted for by the commoninfra package, "+
+			t.Errorf("Networking.%s is not accounted for by NeedsCommonInfra, "+
 				"decide whether it can change by adding or removing a nodepool and update NeedsCommonInfra and this test", f)
 		}
 	}
 	for f := range accounted {
 		if !slices.Contains(fields, f) {
-			t.Errorf("extofu.Networking.%s no longer exists, remove it from this test", f)
+			t.Errorf("Networking.%s no longer exists, remove it from this test", f)
 		}
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/berops/claudie/internal/commoninfra"
+	"github.com/berops/claudie/internal/extemplates/extofu"
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/google/uuid"
@@ -569,7 +569,7 @@ func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, curren
 			return err
 		}
 	case whole:
-		if !commoninfra.NeedsCommonInfra(coveringNodePools(buffer, current, e.ClusterId, key), e.Nodepool) {
+		if !extofu.NeedsCommonInfra(coveringNodePools(buffer, current, e.ClusterId, key), e.Nodepool) {
 			delete(buffer, key)
 			return nil
 		}
@@ -638,11 +638,11 @@ func coveringNodePools(buffer map[string]*spec.InfraNodePool, current *spec.Clus
 // needs exists: a nodepool of the current state, a registered nodepool or a nodepool whose
 // nodes exist shares it.
 func hasCommonInfra(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID string, np *spec.NodePool) bool {
-	if own := clusterNodePools(current, clusterID); own != nil && !commoninfra.NeedsCommonInfra(*own, np) {
+	if own := clusterNodePools(current, clusterID); own != nil && !extofu.NeedsCommonInfra(*own, np) {
 		return true
 	}
 	for _, e := range buffer {
-		if e.ClusterId == clusterID && provesCommonInfra(e) && commoninfra.SameCommonInfra(e.Nodepool, np) {
+		if e.ClusterId == clusterID && provesCommonInfra(e) && extofu.SameCommonInfra(e.Nodepool, np) {
 			return true
 		}
 	}

@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"github.com/berops/claudie/internal/clusters"
-	"github.com/berops/claudie/internal/commoninfra"
+	"github.com/berops/claudie/internal/extemplates/extofu"
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 
@@ -298,7 +298,7 @@ func holdsNodePool(e *spec.InfraNodePool, np *spec.NodePool) bool {
 		held.GetZone() == desired.GetZone() &&
 		held.GetSpot() == desired.GetSpot() &&
 		proto.Equal(held.GetMachineSpec(), desired.GetMachineSpec())
-	return sameMachines && commoninfra.SameCommonInfra(e.Nodepool, np)
+	return sameMachines && extofu.SameCommonInfra(e.Nodepool, np)
 }
 
 // reusableNodes returns the nodes of the desired nodepool the buffer builds or built, for the

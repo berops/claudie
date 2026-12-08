@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/berops/claudie/internal/commoninfra"
+	"github.com/berops/claudie/internal/extemplates/extofu"
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/google/uuid"
@@ -898,7 +898,7 @@ func ScheduleAdditionsInNodePools(
 		}
 		toAdd = proto.Clone(toAdd).(*spec.NodePool)
 
-		if terraformerStage != nil && commoninfra.NeedsCommonInfra(current.K8S.ClusterInfo.NodePools, toAdd) {
+		if terraformerStage != nil && extofu.NeedsCommonInfra(current.K8S.ClusterInfo.NodePools, toAdd) {
 			terraformerStage.GetTerraformer().SubPasses = []*spec.StageTerraformer_SubPass{
 				{
 					Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
