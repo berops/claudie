@@ -46,7 +46,7 @@ a specific service, noted in the description.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `MANAGER_TICK_FOR_INFRA_REFRESH` | `100` | Number of idle reconciliation ticks before a full infrastructure refresh is scheduled (100 ticks ≈ 35 minutes). |
-| `MANAGER_TIME_FOR_NODE_DELETION` | `10` | How many minutes a node may stay unreachable before Claudie deletes and replaces it. |
+| `MANAGER_TIME_FOR_NODE_DELETION` | `7` | How many minutes a node may stay unreachable before Claudie deletes and replaces it. Static nodes, the API endpoint node and control nodes needed for the etcd quorum are never deleted. |
 | `PING_CONCURRENT_WORKERS` | `10` | How many concurrent workers ssh ping the loadbalancer nodes during healthchecks. |
 
 ## Terraformer

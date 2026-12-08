@@ -54,12 +54,12 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 images:
 - name: ghcr.io/berops/claudie/ansibler
-  newTag: 20fbe55-4758
+  newTag: 1358ee0-4746
 - name: ghcr.io/berops/claudie/claudie-operator
-  newTag: 20fbe55-4758
+  newTag: 1358ee0-4746
 - name: ghcr.io/berops/claudie/kuber
-  newTag: 20fbe55-4758
+  newTag: 1358ee0-4746
 - name: ghcr.io/berops/claudie/manager
-  newTag: 20fbe55-4758
+  newTag: 1358ee0-4746
 - name: ghcr.io/berops/claudie/terraformer
-  newTag: 20fbe55-4758
+  newTag: 1358ee0-4746

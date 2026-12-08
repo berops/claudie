@@ -94,6 +94,8 @@ type Counters struct {
 	K8sNodePoolConsecutiveAddNodesFailures map[string]int64 `bson:"k8sNodepoolConsecutiveAddNodesFailures"`
 	// Failed attempts in a row to add nodes to a loadbalancer nodepool, keyed by "<lb handle>/<nodepool>".
 	LbNodePoolConsecutiveAddNodesFailures map[string]int64 `bson:"lbNodepoolConsecutiveAddNodesFailures"`
+	// Unix time, in seconds, a node was first seen unreachable via SSH, keyed by the node name.
+	NodeSSHUnreachableSince map[string]int64 `bson:"nodeSSHUnreachableSince"`
 }
 
 type Clusters struct {
