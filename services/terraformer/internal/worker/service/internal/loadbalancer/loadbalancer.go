@@ -33,9 +33,9 @@ type LBcluster struct {
 	// SpawnProcessLimit  limits the number of spawned tofu processes.
 	SpawnProcessLimit *semaphore.Weighted
 
-	// Retained are nodes and nodepools outside of the loadbalancer state that other tasks build
-	// or remove. Applying the loadbalancer renders them, so that their infrastructure is kept.
-	Retained []*spec.NodePool
+	// Buffered are the nodes and nodepools the warm nodepool buffer holds outside of the
+	// loadbalancer state, which other tasks build or remove. Applying the loadbalancer renders them, so that their infrastructure is kept.
+	Buffered []*spec.NodePool
 }
 
 func (l *LBcluster) Id() string         { return l.Cluster.ClusterInfo.Id() }
@@ -49,7 +49,7 @@ func (l *LBcluster) ReconcileAll(ctx context.Context, logger zerolog.Logger) err
 	}
 
 	var (
-		dynamic = nodepools.WithRetained(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), l.Retained)
+		dynamic = nodepools.WithBuffered(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), l.Buffered)
 		builder = cluster_builder.ClusterBuilder{
 			ClusterName:   l.Cluster.ClusterInfo.Name,
 			ClusterHash:   l.Cluster.ClusterInfo.Hash,
@@ -255,7 +255,7 @@ func (l *LBcluster) ReconcileCommon(_ context.Context, logger zerolog.Logger) er
 		SpawnProcessLimit: l.SpawnProcessLimit,
 	}
 
-	dynamic := nodepools.WithRetained(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), l.Retained)
+	dynamic := nodepools.WithBuffered(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), l.Buffered)
 	if err := builder.Init(logger, dynamic); err != nil {
 		return err
 	}
@@ -286,7 +286,7 @@ func (l *LBcluster) ReconcileCommonNoReplace(logger zerolog.Logger, added, remov
 	}
 
 	dynamic := append(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), nodepools.Dynamic(added)...)
-	dynamic = nodepools.WithRetained(dynamic, l.Retained)
+	dynamic = nodepools.WithBuffered(dynamic, l.Buffered)
 	if err := builder.Init(logger, dynamic, removed...); err != nil {
 		return err
 	}
@@ -301,7 +301,7 @@ func (l *LBcluster) ReconcileCommonNoReplace(logger zerolog.Logger, added, remov
 // NodePool reconciles the state of the dynamic nodepool with the passed in name, reading the
 // already existing common infrastructure. A static nodepool is skipped; see [LBcluster.Dns] for DNS.
 func (l *LBcluster) NodePool(logger zerolog.Logger, name string) error {
-	dynamic := nodepools.WithRetained(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), l.Retained)
+	dynamic := nodepools.WithBuffered(nodepools.Dynamic(l.Cluster.ClusterInfo.NodePools), l.Buffered)
 	handle := nodepools.IndexByName(name, dynamic)
 	if handle < 0 {
 		return nil

@@ -1876,10 +1876,10 @@ type Update struct {
 	//	*Update_UpgradeVersion_
 	//	*Update_ReconcileContainerdConfig_
 	Delta isUpdate_Delta `protobuf_oneof:"Delta"`
-	// Nodes and nodepools outside of the state of the clusters that other tasks build or remove,
-	// keyed by cluster id. Applying the clusters renders them, so that their infrastructure is
+	// Nodes and nodepools the warm nodepool buffer holds outside of the state of the clusters, which
+	// other tasks build or remove, keyed by cluster id. Applying the clusters renders them, so that their infrastructure is
 	// kept until those tasks build or destroy it. Set only on the published task, never stored.
-	RetainedNodes map[string]*Update_RetainedNodes `protobuf:"bytes,50,rep,name=retainedNodes,proto3" json:"retainedNodes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	BufferedNodes map[string]*Update_BufferedNodes `protobuf:"bytes,50,rep,name=bufferedNodes,proto3" json:"bufferedNodes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2243,9 +2243,9 @@ func (x *Update) GetReconcileContainerdConfig() *Update_ReconcileContainerdConfi
 	return nil
 }
 
-func (x *Update) GetRetainedNodes() map[string]*Update_RetainedNodes {
+func (x *Update) GetBufferedNodes() map[string]*Update_BufferedNodes {
 	if x != nil {
-		return x.RetainedNodes
+		return x.BufferedNodes
 	}
 	return nil
 }
@@ -5099,30 +5099,30 @@ func (x *Update_AddedK8SNodes) GetNodes() []string {
 	return nil
 }
 
-// RetainedNodes are nodes and nodepools outside of the state of a cluster that other tasks build
-// or remove.
-type Update_RetainedNodes struct {
+// BufferedNodes are the nodes and nodepools the warm nodepool buffer holds outside of the state
+// of a cluster, which other tasks build or remove.
+type Update_BufferedNodes struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Nodepools holding only the retained nodes, or none for nodepools another task builds.
+	// Nodepools holding only the buffered nodes, or none for nodepools another task builds.
 	Nodepools     []*NodePool `protobuf:"bytes,1,rep,name=nodepools,proto3" json:"nodepools,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *Update_RetainedNodes) Reset() {
-	*x = Update_RetainedNodes{}
+func (x *Update_BufferedNodes) Reset() {
+	*x = Update_BufferedNodes{}
 	mi := &file_spec_manifest_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *Update_RetainedNodes) String() string {
+func (x *Update_BufferedNodes) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*Update_RetainedNodes) ProtoMessage() {}
+func (*Update_BufferedNodes) ProtoMessage() {}
 
-func (x *Update_RetainedNodes) ProtoReflect() protoreflect.Message {
+func (x *Update_BufferedNodes) ProtoReflect() protoreflect.Message {
 	mi := &file_spec_manifest_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -5134,12 +5134,12 @@ func (x *Update_RetainedNodes) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use Update_RetainedNodes.ProtoReflect.Descriptor instead.
-func (*Update_RetainedNodes) Descriptor() ([]byte, []int) {
+// Deprecated: Use Update_BufferedNodes.ProtoReflect.Descriptor instead.
+func (*Update_BufferedNodes) Descriptor() ([]byte, []int) {
 	return file_spec_manifest_proto_rawDescGZIP(), []int{19, 36}
 }
 
-func (x *Update_RetainedNodes) GetNodepools() []*NodePool {
+func (x *Update_BufferedNodes) GetNodepools() []*NodePool {
 	if x != nil {
 		return x.Nodepools
 	}
@@ -6429,7 +6429,7 @@ const file_spec_manifest_proto_rawDesc = "" +
 	"\x0ek8sApiEndpoint\x18( \x01(\v2\x1f.spec.Update.K8sOnlyApiEndpointH\x00R\x0ek8sApiEndpoint\x12E\n" +
 	"\x0eupgradeVersion\x18) \x01(\v2\x1b.spec.Update.UpgradeVersionH\x00R\x0eupgradeVersion\x12f\n" +
 	"\x19reconcileContainerdConfig\x18* \x01(\v2&.spec.Update.ReconcileContainerdConfigH\x00R\x19reconcileContainerdConfig\x12E\n" +
-	"\rretainedNodes\x182 \x03(\v2\x1f.spec.Update.RetainedNodesEntryR\rretainedNodes\x1ab\n" +
+	"\rbufferedNodes\x182 \x03(\v2\x1f.spec.Update.BufferedNodesEntryR\rbufferedNodes\x1ab\n" +
 	"\x05State\x12\"\n" +
 	"\x03k8s\x18\x01 \x01(\v2\x10.spec.K8sclusterR\x03k8s\x125\n" +
 	"\rloadBalancers\x18\x02 \x03(\v2\x0f.spec.LBclusterR\rloadBalancers\x1a\x06\n" +
@@ -6640,11 +6640,11 @@ const file_spec_manifest_proto_rawDesc = "" +
 	"\vnewNodePool\x18\x01 \x01(\bR\vnewNodePool\x12\x1a\n" +
 	"\bnodepool\x18\x02 \x01(\tR\bnodepool\x12\x14\n" +
 	"\x05nodes\x18\x03 \x03(\tR\x05nodes\x1a=\n" +
-	"\rRetainedNodes\x12,\n" +
+	"\rBufferedNodes\x12,\n" +
 	"\tnodepools\x18\x01 \x03(\v2\x0e.spec.NodePoolR\tnodepools\x1a\\\n" +
-	"\x12RetainedNodesEntry\x12\x10\n" +
+	"\x12BufferedNodesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x120\n" +
-	"\x05value\x18\x02 \x01(\v2\x1a.spec.Update.RetainedNodesR\x05value:\x028\x01B\a\n" +
+	"\x05value\x18\x02 \x01(\v2\x1a.spec.Update.BufferedNodesR\x05value:\x028\x01B\a\n" +
 	"\x05Delta\"c\n" +
 	"\x06Delete\x12\"\n" +
 	"\x03k8s\x18\x01 \x01(\v2\x10.spec.K8sclusterR\x03k8s\x125\n" +
@@ -6793,8 +6793,8 @@ var file_spec_manifest_proto_goTypes = []any{
 	(*Update_DeletedK8SNodes)(nil),                        // 74: spec.Update.DeletedK8sNodes
 	(*Update_TerraformerAddK8SNodes)(nil),                 // 75: spec.Update.TerraformerAddK8sNodes
 	(*Update_AddedK8SNodes)(nil),                          // 76: spec.Update.AddedK8sNodes
-	(*Update_RetainedNodes)(nil),                          // 77: spec.Update.RetainedNodes
-	nil,                                                   // 78: spec.Update.RetainedNodesEntry
+	(*Update_BufferedNodes)(nil),                          // 77: spec.Update.BufferedNodes
+	nil,                                                   // 78: spec.Update.BufferedNodesEntry
 	(*Update_DeletedLoadBalancerNodes_WholeNodePool)(nil), // 79: spec.Update.DeletedLoadBalancerNodes.WholeNodePool
 	(*Update_DeletedLoadBalancerNodes_Partial)(nil),       // 80: spec.Update.DeletedLoadBalancerNodes.Partial
 	nil, // 81: spec.Update.DeletedLoadBalancerNodes.Partial.StaticNodeKeysEntry
@@ -6920,7 +6920,7 @@ var file_spec_manifest_proto_depIdxs = []int32{
 	59,  // 79: spec.Update.k8sApiEndpoint:type_name -> spec.Update.K8sOnlyApiEndpoint
 	69,  // 80: spec.Update.upgradeVersion:type_name -> spec.Update.UpgradeVersion
 	70,  // 81: spec.Update.reconcileContainerdConfig:type_name -> spec.Update.ReconcileContainerdConfig
-	78,  // 82: spec.Update.retainedNodes:type_name -> spec.Update.RetainedNodesEntry
+	78,  // 82: spec.Update.bufferedNodes:type_name -> spec.Update.BufferedNodesEntry
 	18,  // 83: spec.Delete.k8s:type_name -> spec.K8scluster
 	19,  // 84: spec.Delete.loadBalancers:type_name -> spec.LBcluster
 	25,  // 85: spec.Task.create:type_name -> spec.Create
@@ -6964,8 +6964,8 @@ var file_spec_manifest_proto_depIdxs = []int32{
 	104, // 123: spec.Update.DeletedK8sNodes.partial:type_name -> spec.Update.DeletedK8sNodes.Partial
 	106, // 124: spec.Update.TerraformerAddK8sNodes.existing:type_name -> spec.Update.TerraformerAddK8sNodes.Existing
 	107, // 125: spec.Update.TerraformerAddK8sNodes.new:type_name -> spec.Update.TerraformerAddK8sNodes.New
-	113, // 126: spec.Update.RetainedNodes.nodepools:type_name -> spec.NodePool
-	77,  // 127: spec.Update.RetainedNodesEntry.value:type_name -> spec.Update.RetainedNodes
+	113, // 126: spec.Update.BufferedNodes.nodepools:type_name -> spec.NodePool
+	77,  // 127: spec.Update.BufferedNodesEntry.value:type_name -> spec.Update.BufferedNodes
 	113, // 128: spec.Update.DeletedLoadBalancerNodes.WholeNodePool.nodepool:type_name -> spec.NodePool
 	114, // 129: spec.Update.DeletedLoadBalancerNodes.Partial.nodes:type_name -> spec.Node
 	81,  // 130: spec.Update.DeletedLoadBalancerNodes.Partial.staticNodeKeys:type_name -> spec.Update.DeletedLoadBalancerNodes.Partial.StaticNodeKeysEntry

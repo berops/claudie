@@ -316,13 +316,13 @@ func reusableNodes(buffer map[string]*spec.InfraNodePool, clusterID string, np *
 	return out
 }
 
-// retainedNodes returns, keyed by cluster id, the nodes outside of the current state, leaving
+// bufferedNodes returns, keyed by cluster id, the nodes outside of the current state, leaving
 // or being built, that the task does not remove itself, in copies of their nodepools holding
 // only them, and the nodepools outside of the current state the task does not remove, even
 // without nodes, as their common infrastructure exists until it is removed.
-func retainedNodes(buffer map[string]*spec.InfraNodePool, task *spec.Task) map[string]*spec.Update_RetainedNodes {
+func bufferedNodes(buffer map[string]*spec.InfraNodePool, task *spec.Task) map[string]*spec.Update_BufferedNodes {
 	removed := removedBy(task)
-	out := make(map[string]*spec.Update_RetainedNodes)
+	out := make(map[string]*spec.Update_BufferedNodes)
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
 		e := buffer[key]
 		name := e.GetNodepool().GetName()
@@ -339,7 +339,7 @@ func retainedNodes(buffer map[string]*spec.InfraNodePool, task *spec.Task) map[s
 		np := nodepools.WithoutNodes(e.Nodepool)
 		np.Nodes = nodes
 		if out[e.ClusterId] == nil {
-			out[e.ClusterId] = new(spec.Update_RetainedNodes)
+			out[e.ClusterId] = new(spec.Update_BufferedNodes)
 		}
 		out[e.ClusterId].Nodepools = append(out[e.ClusterId].Nodepools, np)
 	}
@@ -388,7 +388,7 @@ func withoutCarriedNodePools(state, current *spec.Clusters, update *spec.Update)
 
 // taskNodePools returns the nodepools the InFlight task, and the tasks it was scheduled in front
 // of, render: those of their state, including the nodepools outside of the current state they
-// carry, and those their delta holds. The nodepools they retain are taken from the buffer when
+// carry, and those their delta holds. Their buffered nodepools are taken from the buffer when
 // each stage is published.
 func taskNodePools(inFlight *spec.TaskEvent) []*spec.NodePool {
 	var out []*spec.NodePool

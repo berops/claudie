@@ -444,7 +444,7 @@ func messageForStage(
 	}
 
 	if update := task.GetUpdate(); update != nil {
-		update.RetainedNodes = retainedNodes(buffer, &task)
+		update.BufferedNodes = bufferedNodes(buffer, &task)
 	}
 
 	work.Task = &task

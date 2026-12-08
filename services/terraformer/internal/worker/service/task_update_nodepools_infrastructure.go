@@ -73,7 +73,7 @@ func addKubernetesNodes(
 			Cluster:           k8s,
 			ExportPort6443:    clusters.FindLoadBalancerApiServerEndpoint(state.LoadBalancers) == nil,
 			SpawnProcessLimit: processLimit,
-			Retained:          retainedNodePools(tracker.Task, k8s.ClusterInfo.Id()),
+			Buffered:          bufferedNodePools(tracker.Task, k8s.ClusterInfo.Id()),
 		}
 		target string
 	)
@@ -158,7 +158,7 @@ func deleteKubernetesNodes(
 			Cluster:           state.K8S,
 			ExportPort6443:    clusters.FindLoadBalancerApiServerEndpoint(state.LoadBalancers) == nil,
 			SpawnProcessLimit: processLimit,
-			Retained:          retainedNodePools(tracker.Task, state.K8S.ClusterInfo.Id()),
+			Buffered:          bufferedNodePools(tracker.Task, state.K8S.ClusterInfo.Id()),
 		}
 	)
 
@@ -218,7 +218,7 @@ func addLoadBalancerNodes(
 			ProjectName:       projectName,
 			Cluster:           current,
 			SpawnProcessLimit: processLimit,
-			Retained:          retainedNodePools(tracker.Task, current.ClusterInfo.Id()),
+			Buffered:          bufferedNodePools(tracker.Task, current.ClusterInfo.Id()),
 		}
 		target string
 	)
@@ -295,7 +295,7 @@ func deletedLoadBalancerNodes(
 			ProjectName:       projectName,
 			Cluster:           state.LoadBalancers[idx],
 			SpawnProcessLimit: processLimit,
-			Retained:          retainedNodePools(tracker.Task, state.LoadBalancers[idx].ClusterInfo.Id()),
+			Buffered:          bufferedNodePools(tracker.Task, state.LoadBalancers[idx].ClusterInfo.Id()),
 		}
 	)
 

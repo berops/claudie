@@ -47,7 +47,7 @@ func deleteLoadBalancerRoles(
 		ProjectName:       projectName,
 		Cluster:           current,
 		SpawnProcessLimit: processLimit,
-		Retained:          retainedNodePools(tracker.Task, current.ClusterInfo.Id()),
+		Buffered:          bufferedNodePools(tracker.Task, current.ClusterInfo.Id()),
 	}
 
 	logger = logger.With().Str("cluster", lb.Cluster.ClusterInfo.Id()).Logger()

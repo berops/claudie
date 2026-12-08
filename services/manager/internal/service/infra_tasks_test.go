@@ -265,10 +265,10 @@ func TestStaleBuiltNodesAnInFlightTaskJoinsAreKept(t *testing.T) {
 }
 
 // renderedNodeNames returns the nodes of the nodepool of the cluster the terraformer renders for the
-// task: those of its state merged with those it retains.
+// task: those of its state merged with its buffered ones.
 func renderedNodeNames(task *spec.Task, buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) []string {
-	retained := retainedNodes(buffer, task)[clusterID].GetNodepools()
-	nps := nodepools.WithRetained(nodepools.Dynamic(task.GetUpdate().GetState().GetK8S().GetClusterInfo().GetNodePools()), retained)
+	buffered := bufferedNodes(buffer, task)[clusterID].GetNodepools()
+	nps := nodepools.WithBuffered(nodepools.Dynamic(task.GetUpdate().GetState().GetK8S().GetClusterInfo().GetNodePools()), buffered)
 	return nodepools.NodeNames(nodepools.FindByName(nodepool, nps).GetNodes())
 }
 

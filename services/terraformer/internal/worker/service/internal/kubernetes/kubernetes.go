@@ -38,9 +38,9 @@ type K8Scluster struct {
 	// SpawnProcessLimit limits the number of spawned tofu processes.
 	SpawnProcessLimit *semaphore.Weighted
 
-	// Retained are nodes and nodepools outside of the cluster state that other tasks build or
-	// remove. Applying the cluster renders them, so that their infrastructure is kept.
-	Retained []*spec.NodePool
+	// Buffered are the nodes and nodepools the warm nodepool buffer holds outside of the cluster
+	// state, which other tasks build or remove. Applying the cluster renders them, so that their infrastructure is kept.
+	Buffered []*spec.NodePool
 }
 
 func (k *K8Scluster) Id() string         { return k.Cluster.ClusterInfo.Id() }
@@ -55,7 +55,7 @@ func (k *K8Scluster) ReconcileAll(ctx context.Context, logger zerolog.Logger) er
 	}
 
 	var (
-		dynamic = nodepools.WithRetained(nodepools.Dynamic(k.Cluster.ClusterInfo.NodePools), k.Retained)
+		dynamic = nodepools.WithBuffered(nodepools.Dynamic(k.Cluster.ClusterInfo.NodePools), k.Buffered)
 		builder = cluster_builder.ClusterBuilder{
 			ClusterName:   k.Cluster.ClusterInfo.Name,
 			ClusterHash:   k.Cluster.ClusterInfo.Hash,
@@ -192,7 +192,7 @@ func (c *K8Scluster) ReconcileCommon(_ context.Context, logger zerolog.Logger) e
 		SpawnProcessLimit: c.SpawnProcessLimit,
 	}
 
-	dynamic := nodepools.WithRetained(nodepools.Dynamic(c.Cluster.ClusterInfo.NodePools), c.Retained)
+	dynamic := nodepools.WithBuffered(nodepools.Dynamic(c.Cluster.ClusterInfo.NodePools), c.Buffered)
 	if err := builder.Init(logger, dynamic); err != nil {
 		return err
 	}
@@ -223,7 +223,7 @@ func (c *K8Scluster) ReconcileCommonNoReplace(logger zerolog.Logger, added, remo
 	}
 
 	dynamic := append(nodepools.Dynamic(c.Cluster.ClusterInfo.NodePools), nodepools.Dynamic(added)...)
-	dynamic = nodepools.WithRetained(dynamic, c.Retained)
+	dynamic = nodepools.WithBuffered(dynamic, c.Buffered)
 	if err := builder.Init(logger, dynamic, removed...); err != nil {
 		return err
 	}
@@ -239,7 +239,7 @@ func (c *K8Scluster) ReconcileCommonNoReplace(logger zerolog.Logger, added, remo
 // already existing common infrastructure. A name that is not a dynamic nodepool is ignored.
 func (c *K8Scluster) NodePool(logger zerolog.Logger, name string) error {
 	var (
-		dynamic = nodepools.WithRetained(nodepools.Dynamic(c.Cluster.ClusterInfo.NodePools), c.Retained)
+		dynamic = nodepools.WithBuffered(nodepools.Dynamic(c.Cluster.ClusterInfo.NodePools), c.Buffered)
 		builder = cluster_builder.ClusterBuilder{
 			ClusterName:   c.Cluster.ClusterInfo.Name,
 			ClusterHash:   c.Cluster.ClusterInfo.Hash,

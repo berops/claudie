@@ -15,12 +15,12 @@ func namedNodePool(name string, nodes ...string) *spec.NodePool {
 	return np
 }
 
-func TestWithRetainedRendersRetainedNodesAndNodePools(t *testing.T) {
+func TestWithBufferedRendersBufferedNodesAndNodePools(t *testing.T) {
 	work := namedNodePool("work", "work-1")
 	other := namedNodePool("other", "other-1")
-	retained := []*spec.NodePool{namedNodePool("work", "work-1", "work-2"), namedNodePool("gone", "gone-1")}
+	buffered := []*spec.NodePool{namedNodePool("work", "work-1", "work-2"), namedNodePool("gone", "gone-1")}
 
-	rendered := WithRetained([]*spec.NodePool{work, other}, retained)
+	rendered := WithBuffered([]*spec.NodePool{work, other}, buffered)
 	if got, want := NodeNames(FindByName("work", rendered).GetNodes()), []string{"work-1", "work-2"}; !slices.Equal(got, want) {
 		t.Fatalf("rendered nodes of nodepool work = %v, want %v", got, want)
 	}

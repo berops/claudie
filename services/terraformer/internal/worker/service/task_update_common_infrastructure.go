@@ -60,7 +60,7 @@ func reconcileCommonInfrastructure(
 			Cluster:           state.K8S,
 			ExportPort6443:    clusters.FindLoadBalancerApiServerEndpoint(state.LoadBalancers) == nil,
 			SpawnProcessLimit: processLimit,
-			Retained:          retainedNodePools(tracker.Task, state.K8S.ClusterInfo.Id()),
+			Buffered:          bufferedNodePools(tracker.Task, state.K8S.ClusterInfo.Id()),
 		}
 
 		logger = logger.With().Str("cluster", cluster.Id()).Logger()
@@ -93,7 +93,7 @@ func reconcileCommonInfrastructure(
 			Cluster:           state.K8S,
 			ExportPort6443:    clusters.FindLoadBalancerApiServerEndpoint(state.LoadBalancers) == nil,
 			SpawnProcessLimit: processLimit,
-			Retained:          retainedNodePools(tracker.Task, state.K8S.ClusterInfo.Id()),
+			Buffered:          bufferedNodePools(tracker.Task, state.K8S.ClusterInfo.Id()),
 		}
 
 		logger = logger.With().Str("cluster", cluster.Id()).Logger()
@@ -118,7 +118,7 @@ func reconcileCommonInfrastructure(
 			ProjectName:       projectName,
 			Cluster:           state.LoadBalancers[idx],
 			SpawnProcessLimit: processLimit,
-			Retained:          retainedNodePools(tracker.Task, state.LoadBalancers[idx].ClusterInfo.Id()),
+			Buffered:          bufferedNodePools(tracker.Task, state.LoadBalancers[idx].ClusterInfo.Id()),
 		}
 
 		logger = logger.With().Str("cluster", lb.Id()).Logger()
@@ -158,7 +158,7 @@ func reconcileCommonInfrastructure(
 			ProjectName:       projectName,
 			Cluster:           state.LoadBalancers[idx],
 			SpawnProcessLimit: processLimit,
-			Retained:          retainedNodePools(tracker.Task, state.LoadBalancers[idx].ClusterInfo.Id()),
+			Buffered:          bufferedNodePools(tracker.Task, state.LoadBalancers[idx].ClusterInfo.Id()),
 		}
 
 		logger = logger.With().Str("cluster", lb.Id()).Logger()

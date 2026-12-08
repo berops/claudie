@@ -164,8 +164,8 @@ passes:
 	return &result
 }
 
-// retainedNodePools returns the nodes and nodepools outside of the state of the cluster with
-// the passed in id that other tasks build or remove, which applying the cluster keeps rendered.
-func retainedNodePools(task *spec.Task, clusterID string) []*spec.NodePool {
-	return task.GetUpdate().GetRetainedNodes()[clusterID].GetNodepools()
+// bufferedNodePools returns the nodes and nodepools the warm nodepool buffer holds outside of the
+// state of the cluster with the passed in id, which other tasks build or remove, which applying the cluster keeps rendered.
+func bufferedNodePools(task *spec.Task, clusterID string) []*spec.NodePool {
+	return task.GetUpdate().GetBufferedNodes()[clusterID].GetNodepools()
 }

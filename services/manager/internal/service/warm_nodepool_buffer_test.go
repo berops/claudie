@@ -106,8 +106,8 @@ func isOutside(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string
 	return outside(buffer[spec.WarmNodePoolBufferKey(clusterID, nodepool)])
 }
 
-func retainedNodeNames(retained map[string]*spec.Update_RetainedNodes, clusterID, nodepool string) []string {
-	return nodepools.NodeNames(nodepools.FindByName(nodepool, retained[clusterID].GetNodepools()).GetNodes())
+func bufferedNodeNames(buffered map[string]*spec.Update_BufferedNodes, clusterID, nodepool string) []string {
+	return nodepools.NodeNames(nodepools.FindByName(nodepool, buffered[clusterID].GetNodepools()).GetNodes())
 }
 
 func TestRecordInFlightRecordsTheWholeChain(t *testing.T) {
@@ -281,27 +281,27 @@ func TestReleaseCommittedDropsEntriesOfRemovedClusters(t *testing.T) {
 	}
 }
 
-func TestRetainedNodesExcludesNodesTheTaskRemoves(t *testing.T) {
+func TestBufferedNodesExcludesNodesTheTaskRemoves(t *testing.T) {
 	current := bufferState(bufferNodePool("work", "work-1", "work-2", "work-3"))
 	id := current.K8S.ClusterInfo.Id()
 	buffer := make(map[string]*spec.InfraNodePool)
 	recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWorkNodes(current, "work-2", "work-3")})
 
-	retained := retainedNodes(buffer, deletedWorkNodes(current, "work-3"))
-	if got, want := retainedNodeNames(retained, id, "work"), []string{"work-2"}; !slices.Equal(got, want) {
-		t.Fatalf("retained nodes of nodepool work = %v, want %v", got, want)
+	buffered := bufferedNodes(buffer, deletedWorkNodes(current, "work-3"))
+	if got, want := bufferedNodeNames(buffered, id, "work"), []string{"work-2"}; !slices.Equal(got, want) {
+		t.Fatalf("buffered nodes of nodepool work = %v, want %v", got, want)
 	}
 }
 
-func TestRetainedNodesIncludesNodePoolsBuiltWithoutNodes(t *testing.T) {
+func TestBufferedNodesIncludesNodePoolsBuiltWithoutNodes(t *testing.T) {
 	current := bufferState(bufferNodePool("work", "work-1", "work-2"))
 	id := current.K8S.ClusterInfo.Id()
 	buffer := make(map[string]*spec.InfraNodePool)
 	recordInFlight(buffer, &spec.TaskEvent{Task: addNodePool(current, bufferNodePool("far"))})
 
-	retained := retainedNodes(buffer, deletedWorkNodes(current, "work-2"))
-	if got := nodepools.FindByName("far", retained[id].GetNodepools()); got == nil {
-		t.Fatalf("retained nodepool far, built by another task without nodes = none, want it rendered")
+	buffered := bufferedNodes(buffer, deletedWorkNodes(current, "work-2"))
+	if got := nodepools.FindByName("far", buffered[id].GetNodepools()); got == nil {
+		t.Fatalf("buffered nodepool far, built by another task without nodes = none, want it rendered")
 	}
 }
 

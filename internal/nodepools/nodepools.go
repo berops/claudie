@@ -394,17 +394,17 @@ func Dynamic(nodepools []*spec.NodePool) []*spec.NodePool {
 	return dynamic
 }
 
-// WithRetained returns the nodepools with the nodes of the retained nodepools of the same name
-// added, followed by the retained nodepools of no such name, for rendering them. The returned
+// WithBuffered returns the nodepools with the nodes of the buffered nodepools of the same name
+// added, followed by the buffered nodepools of no such name, for rendering them. The returned
 // nodepools share their own nodes with the passed in ones.
-func WithRetained(nodepools, retained []*spec.NodePool) []*spec.NodePool {
-	if len(retained) == 0 {
+func WithBuffered(nodepools, buffered []*spec.NodePool) []*spec.NodePool {
+	if len(buffered) == 0 {
 		return nodepools
 	}
 	out := make([]*spec.NodePool, 0, len(nodepools))
 	for _, np := range nodepools {
 		var extra []*spec.Node
-		for _, r := range retained {
+		for _, r := range buffered {
 			if r.Name != np.Name {
 				continue
 			}
@@ -422,7 +422,7 @@ func WithRetained(nodepools, retained []*spec.NodePool) []*spec.NodePool {
 		merged.Nodes = append(slices.Clone(np.Nodes), extra...)
 		out = append(out, merged)
 	}
-	for _, r := range retained {
+	for _, r := range buffered {
 		if FindByName(r.Name, nodepools) == nil {
 			out = append(out, r)
 		}

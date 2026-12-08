@@ -838,17 +838,17 @@ message Update {
     ReconcileContainerdConfig reconcileContainerdConfig = 42;
   }
 
-  // RetainedNodes are nodes and nodepools outside of the state of a cluster that other tasks build
-  // or remove.
-  message RetainedNodes {
-    // Nodepools holding only the retained nodes, or none for nodepools another task builds.
+  // BufferedNodes are the nodes and nodepools the warm nodepool buffer holds outside of the state
+  // of a cluster, which other tasks build or remove.
+  message BufferedNodes {
+    // Nodepools holding only the buffered nodes, or none for nodepools another task builds.
     repeated NodePool nodepools = 1;
   }
 
-  // Nodes and nodepools outside of the state of the clusters that other tasks build or remove,
-  // keyed by cluster id. Applying the clusters renders them, so that their infrastructure is
+  // Nodes and nodepools the warm nodepool buffer holds outside of the state of the clusters, which
+  // other tasks build or remove, keyed by cluster id. Applying the clusters renders them, so that their infrastructure is
   // kept until those tasks build or destroy it. Set only on the published task, never stored.
-  map<string, RetainedNodes> retainedNodes = 50;
+  map<string, BufferedNodes> bufferedNodes = 50;
 }
 
 // Deletes an existing kubernetes cluster along with its attached [LBcluster], if any.
