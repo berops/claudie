@@ -973,3 +973,58 @@ func Test_transferExistingRole(t *testing.T) {
 	assert.Equal(t, int32(-1), desired[1].Settings.EnvoyAdminPort)
 	assert.Equal(t, int32(-1), desired[2].Settings.EnvoyAdminPort)
 }
+
+func providerNodePool(name, providerSpecName string, isControl bool) *spec.NodePool {
+	return &spec.NodePool{
+		Name:      name,
+		IsControl: isControl,
+		Type: &spec.NodePool_DynamicNodePool{DynamicNodePool: &spec.DynamicNodePool{
+			Provider: &spec.Provider{SpecName: providerSpecName, CloudProviderName: "aws"},
+		}},
+	}
+}
+
+func Test_resolveK8sNodePoolReferencesDifferentProvider(t *testing.T) {
+	for _, isControl := range []bool{true, false} {
+		current := &spec.K8Scluster{ClusterInfo: &spec.ClusterInfo{
+			NodePools: []*spec.NodePool{providerNodePool("np-abcdefg", "aws-a", isControl)},
+		}}
+		desired := &spec.K8Scluster{ClusterInfo: &spec.ClusterInfo{
+			NodePools: []*spec.NodePool{providerNodePool("np", "aws-b", isControl)},
+		}}
+
+		resolveK8sNodePoolReferences(map[string]struct{}{}, "np", current, desired)
+
+		assert.Equal(t, "np", desired.ClusterInfo.NodePools[0].Name, "control=%v", isControl)
+	}
+}
+
+func Test_resolveK8sNodePoolReferencesSameProvider(t *testing.T) {
+	for _, isControl := range []bool{true, false} {
+		current := &spec.K8Scluster{ClusterInfo: &spec.ClusterInfo{
+			NodePools: []*spec.NodePool{providerNodePool("np-abcdefg", "aws-a", isControl)},
+		}}
+		desired := &spec.K8Scluster{ClusterInfo: &spec.ClusterInfo{
+			NodePools: []*spec.NodePool{providerNodePool("np", "aws-a", isControl)},
+		}}
+
+		resolveK8sNodePoolReferences(map[string]struct{}{}, "np", current, desired)
+
+		assert.Equal(t, "np-abcdefg", desired.ClusterInfo.NodePools[0].Name, "control=%v", isControl)
+	}
+}
+
+func Test_resolveLbNodePoolReferencesDifferentProvider(t *testing.T) {
+	current := []*spec.LBcluster{{ClusterInfo: &spec.ClusterInfo{
+		Name:      "lb",
+		NodePools: []*spec.NodePool{providerNodePool("np-abcdefg", "aws-a", false)},
+	}}}
+	desired := []*spec.LBcluster{{ClusterInfo: &spec.ClusterInfo{
+		Name:      "lb",
+		NodePools: []*spec.NodePool{providerNodePool("np", "aws-b", false)},
+	}}}
+
+	resolveLbNodePoolReferences(map[string]struct{}{}, "np", current, desired)
+
+	assert.Equal(t, "np", desired[0].ClusterInfo.NodePools[0].Name)
+}
