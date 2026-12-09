@@ -102,8 +102,8 @@ func leavingNodes(buffer map[string]*spec.InfraNodePool, clusterID, nodepool str
 	return nodepools.NodeNames(buffer[spec.WarmNodePoolBufferKey(clusterID, nodepool)].GetLeaving())
 }
 
-func isOutside(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) bool {
-	return outside(buffer[spec.WarmNodePoolBufferKey(clusterID, nodepool)])
+func phaseOf(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) spec.InfraNodePool_Phase {
+	return buffer[spec.WarmNodePoolBufferKey(clusterID, nodepool)].GetPhase()
 }
 
 func bufferedNodeNames(buffered map[string]*spec.Update_BufferedNodes, clusterID, nodepool string) []string {
@@ -123,8 +123,8 @@ func TestRecordInFlightRecordsTheWholeChain(t *testing.T) {
 	if got, want := leavingNodes(buffer, id, "work"), []string{"work-2"}; !slices.Equal(got, want) {
 		t.Fatalf("leaving nodes of nodepool work = %v, want %v", got, want)
 	}
-	if !isOutside(buffer, id, "far") {
-		t.Fatalf("added nodepool far outside of the current state = false, want true")
+	if got := phaseOf(buffer, id, "far"); got != phaseRegistering {
+		t.Fatalf("phase of the added nodepool far = %v, want %v", got, phaseRegistering)
 	}
 }
 
@@ -260,8 +260,8 @@ func TestReleaseCommittedClearsOutsideOnceInTheCurrentState(t *testing.T) {
 	recordInFlight(buffer, &spec.TaskEvent{Task: add})
 
 	releaseCommitted(buffer, add, after, false)
-	if !isOutside(buffer, before.K8S.ClusterInfo.Id(), "far") {
-		t.Fatalf("nodepool far outside after a commit into a lower priority task = false, want true")
+	if got := phaseOf(buffer, before.K8S.ClusterInfo.Id(), "far"); got != phaseCovered {
+		t.Fatalf("phase of nodepool far after a commit into a lower priority task = %v, want %v", got, phaseCovered)
 	}
 
 	releaseCommitted(buffer, add, after, true)

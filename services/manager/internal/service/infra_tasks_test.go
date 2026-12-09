@@ -96,8 +96,8 @@ func TestScheduleInfraTasksBuildsTheMissingDesiredNodes(t *testing.T) {
 	if got := buffer[spec.WarmNodePoolBufferKey(id, "work")].GetTask().GetTask().GetUpdate().GetTfAddK8SNodes().GetExisting().GetNodepool(); got != "work" {
 		t.Fatalf("existing nodepool the infra task builds into = %q, want %q", got, "work")
 	}
-	if isOutside(buffer, id, "work") {
-		t.Fatalf("nodepool work of the current state outside = true, want false")
+	if got := phaseOf(buffer, id, "work"); got != phaseJoined {
+		t.Fatalf("phase of nodepool work of the current state = %v, want %v", got, phaseJoined)
 	}
 }
 

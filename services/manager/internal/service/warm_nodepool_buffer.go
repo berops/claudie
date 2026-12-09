@@ -9,6 +9,7 @@ import (
 	"github.com/berops/claudie/internal/extemplates/extofu"
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
+	"github.com/rs/zerolog/log"
 
 	"google.golang.org/protobuf/proto"
 )
@@ -37,7 +38,9 @@ func leave(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.Nod
 	}
 	e := bufferEntry(buffer, clusterID, np, phaseJoined)
 	if whole {
-		moveOrLog(e, wholeDrainScheduled)
+		if err := transitionNodePoolPhase(e, wholeDrainScheduled); err != nil {
+			log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
+		}
 	}
 	leaving := nodepools.NodeNames(nodes)
 	isLeaving := func(n *spec.Node) bool { return slices.Contains(leaving, n.Name) }
@@ -199,7 +202,9 @@ func releaseCommitted(buffer map[string]*spec.InfraNodePool, task *spec.Task, cu
 		case removed.drains[e.ClusterId]:
 			e.Leaving = destroyIf(e, e.Leaving, func(n *spec.Node) bool { return whole || removed.removes(e.ClusterId, name, n.Name) })
 			if whole {
-				moveOrLog(e, drainCommitted)
+				if err := transitionNodePoolPhase(e, drainCommitted); err != nil {
+					log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
+				}
 			}
 		default:
 			e.Leaving = slices.DeleteFunc(e.Leaving, func(n *spec.Node) bool { return removed.removes(e.ClusterId, name, n.Name) })
@@ -213,7 +218,9 @@ func releaseCommitted(buffer map[string]*spec.InfraNodePool, task *spec.Task, cu
 				continue
 			}
 			if np := nodepools.FindByName(name, *nps); np != nil {
-				moveOrLog(e, joined)
+				if err := transitionNodePoolPhase(e, joined); err != nil {
+					log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
+				}
 				joinedNodes := nodepools.NodeNames(np.Nodes)
 				isJoined := func(n *spec.Node) bool { return slices.Contains(joinedNodes, n.Name) }
 				e.Built = slices.DeleteFunc(e.Built, isJoined)
@@ -221,8 +228,10 @@ func releaseCommitted(buffer map[string]*spec.InfraNodePool, task *spec.Task, cu
 				e.Destroyable = slices.DeleteFunc(e.Destroyable, isJoined)
 			}
 		}
-		if outside(e) && e.ClusterId == registeredCluster && name == registeredNodePool {
-			moveOrLog(e, added)
+		if e.Phase != phaseJoined && e.ClusterId == registeredCluster && name == registeredNodePool {
+			if err := transitionNodePoolPhase(e, added); err != nil {
+				log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
+			}
 		}
 
 		if done(e) {
@@ -332,7 +341,7 @@ func bufferedNodes(buffer map[string]*spec.InfraNodePool, task *spec.Task) map[s
 				nodes = append(nodes, proto.Clone(n).(*spec.Node))
 			}
 		}
-		carried := outside(e) && !removed.removes(e.ClusterId, name, "")
+		carried := e.Phase != phaseJoined && !removed.removes(e.ClusterId, name, "")
 		if len(nodes) == 0 && !carried {
 			continue
 		}
@@ -358,7 +367,7 @@ func withOutsideNodePools(state *spec.Clusters, buffer map[string]*spec.InfraNod
 	out := proto.Clone(state).(*spec.Clusters)
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
 		e := buffer[key]
-		if !outside(e) {
+		if e.Phase == phaseJoined {
 			continue
 		}
 		if nps := clusterNodePools(out, e.ClusterId); nps != nil && nodepools.FindByName(e.Nodepool.Name, *nps) == nil {

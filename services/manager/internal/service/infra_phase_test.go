@@ -6,7 +6,7 @@ import (
 	"github.com/berops/claudie/proto/pb/spec"
 )
 
-func TestMoveFollowsTheLifecycle(t *testing.T) {
+func TestTransitionNodePoolPhaseFollowsTheLifecycle(t *testing.T) {
 	tests := []struct {
 		from    spec.InfraNodePool_Phase
 		ev      event
@@ -24,12 +24,12 @@ func TestMoveFollowsTheLifecycle(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.from.String()+" on "+tt.ev.String(), func(t *testing.T) {
 			e := &spec.InfraNodePool{Nodepool: bufferNodePool("work"), Phase: tt.from}
-			err := move(e, tt.ev)
+			err := transitionNodePoolPhase(e, tt.ev)
 			if got := err != nil; got != tt.wantErr {
-				t.Fatalf("move returned an error = %v, want %v: %v", got, tt.wantErr, err)
+				t.Fatalf("transitionNodePoolPhase returned an error = %v, want %v: %v", got, tt.wantErr, err)
 			}
 			if e.Phase != tt.want {
-				t.Fatalf("phase after the move = %v, want %v", e.Phase, tt.want)
+				t.Fatalf("phase after the transition = %v, want %v", e.Phase, tt.want)
 			}
 		})
 	}

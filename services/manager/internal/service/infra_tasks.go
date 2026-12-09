@@ -13,6 +13,7 @@ import (
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/google/uuid"
+	"github.com/rs/zerolog/log"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -144,11 +145,13 @@ func settleBuffer(buffer map[string]*spec.InfraNodePool, current, desired *spec.
 			continue
 		}
 		want := desiredNodePool(desired, e)
-		if _, inTask := held[key]; adding(e) && want == nil && !inTask {
-			moveOrLog(e, abandoned)
+		if _, inTask := held[key]; (e.Phase == phaseRegistering || e.Phase == phaseCovered) && want == nil && !inTask {
+			if err := transitionNodePoolPhase(e, abandoned); err != nil {
+				log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
+			}
 		}
 		kept := held[key]
-		if !tearingDown(e) {
+		if e.Phase == phaseJoined || e.Phase == phaseRegistering || e.Phase == phaseCovered {
 			kept = slices.Concat(kept, nodepools.NodeNames(want.GetNodes()))
 		}
 		keptBuilt := kept
@@ -574,7 +577,7 @@ func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, curren
 			delete(buffer, key)
 			return nil
 		}
-		if err := move(e, destroyed); err != nil {
+		if err := transitionNodePoolPhase(e, destroyed); err != nil {
 			return err
 		}
 		e.Destroyable = nil
@@ -628,7 +631,7 @@ func coveringNodePools(buffer map[string]*spec.InfraNodePool, current *spec.Clus
 		nps = nodepools.Dynamic(*own)
 	}
 	for other, e := range buffer {
-		if other != key && e.ClusterId == clusterID && usesCommonInfra(e) {
+		if other != key && e.ClusterId == clusterID && e.Phase != phaseJoined && e.Phase != phaseRemoving {
 			nps = append(nps, e.Nodepool)
 		}
 	}
@@ -643,7 +646,18 @@ func hasCommonInfra(buffer map[string]*spec.InfraNodePool, current *spec.Cluster
 		return true
 	}
 	for _, e := range buffer {
-		if e.ClusterId == clusterID && provesCommonInfra(e) && extofu.SameCommonInfra(e.Nodepool, np) {
+		// Destroyable nodes prove nothing, as the build that failed them may have failed
+		// creating the common infrastructure.
+		var provesCommonInfra bool
+		switch e.Phase {
+		case phaseCovered:
+			provesCommonInfra = true
+		case phaseRemoving:
+			provesCommonInfra = false
+		default:
+			provesCommonInfra = len(e.Leaving) > 0 || len(e.Built) > 0
+		}
+		if e.ClusterId == clusterID && provesCommonInfra && extofu.SameCommonInfra(e.Nodepool, np) {
 			return true
 		}
 	}
@@ -655,7 +669,11 @@ func hasCommonInfra(buffer map[string]*spec.InfraNodePool, current *spec.Cluster
 // nodepool is added again.
 func heldForTeardown(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.NodePool) bool {
 	e := buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)]
-	return tearingDown(e) || (e != nil && !holdsNodePool(e, np))
+	switch e.GetPhase() {
+	case phaseLeaving, phaseDestroying, phaseRemoving:
+		return true
+	}
+	return e != nil && !holdsNodePool(e, np)
 }
 
 // failInfraTask marks the task of the entry as failed, so that it is scheduled again. The nodes a
