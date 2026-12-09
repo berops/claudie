@@ -263,6 +263,7 @@ func deleteUntrackedNodes(logger zerolog.Logger, k8s *spec.K8Scluster, isControl
 		ni = append(ni, nodes.NodeInfo{
 			Fullname: n[i].Name,
 			K8sName:  strings.TrimPrefix(n[i].Name, fmt.Sprintf("%s-", k8s.ClusterInfo.Id())),
+			Private:  n[i].Private,
 			// Zero value, treat as unreachable by default.
 			Ep: clusters.NodeEndpoint{},
 		})
@@ -295,6 +296,7 @@ func deleteStaticNodes(
 		ni = append(ni, nodes.NodeInfo{
 			Fullname: n[i].Name,
 			K8sName:  strings.TrimPrefix(n[i].Name, fmt.Sprintf("%s-", k8s.ClusterInfo.Id())),
+			Private:  n[i].Private,
 			Ep: clusters.NodeEndpoint{
 				Ip:       n[i].Public,
 				Port:     fmt.Sprint(nodepools.NodeSSHPort(np, n[i])),
@@ -330,6 +332,7 @@ func deleteDynamicNodes(
 		ni = append(ni, nodes.NodeInfo{
 			Fullname: n[i].Name,
 			K8sName:  strings.TrimPrefix(n[i].Name, fmt.Sprintf("%s-", k8s.ClusterInfo.Id())),
+			Private:  n[i].Private,
 			Ep: clusters.NodeEndpoint{
 				Ip:       n[i].Public,
 				Port:     fmt.Sprint(nodepools.NodeSSHPort(np, n[i])),
