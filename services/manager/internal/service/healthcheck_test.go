@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestForgetNotJoinedUncommittedNodesKeepsCommittedNodes(t *testing.T) {
+func TestIgnoreNodesOfFailedTaskKeepsCommittedNodes(t *testing.T) {
 	ctrl := bufferNodePool("ctrl", "sim-abcdefg-ctrl-1")
 	ctrl.IsControl = true
 	committed := bufferState(ctrl, bufferNodePool("metal", "metal-1"))
@@ -15,7 +15,7 @@ func TestForgetNotJoinedUncommittedNodesKeepsCommittedNodes(t *testing.T) {
 		"metal": {{K8sName: "metal-2", IsStatic: true}},
 	}}
 
-	forgetNotJoinedUncommittedNodes(status, committed)
+	ignoreNodesOfFailedTask(status, committed)
 
 	want := map[string][]string{"ctrl": {"ctrl-1"}}
 	if got := notJoinedNames(status); !maps.EqualFunc(got, want, slices.Equal) {

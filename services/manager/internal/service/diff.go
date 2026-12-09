@@ -395,11 +395,12 @@ func Diff(old, desired *spec.Clusters) DiffResult {
 	return result
 }
 
-// rollbackDiff is the [Diff] towards a committed state, in which the api endpoint is the
-// loadbalancer used as it, not any loadbalancer with the api role as in a desired state.
+// rollbackDiff is the [Diff] from the state of a failed task back to the committed state.
 func rollbackDiff(old, committed *spec.Clusters) DiffResult {
 	result := Diff(old, committed)
 
+	// Only the loadbalancer the committed state uses as the api endpoint is a target, not every one
+	// with the api role, so that a failed attach is detached and a detached one is not attached again.
 	var endpoints []*spec.LBcluster
 	if lb := clusters.FindLoadBalancerApiServerEndpoint(committed.GetLoadBalancers().GetClusters()); lb != nil {
 		endpoints = append(endpoints, lb)

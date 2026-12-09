@@ -337,8 +337,10 @@ Failed to extract state from failed 'InFlight' state: %v
 				logger.Error().Msg(state.State.Description)
 				break event_switch
 			}
+			// During a rollback the nodes are checked in the state of the failed task, and only
+			// the not joined nodes of the committed state are broken.
 			if lastTask != nil {
-				forgetNotJoinedUncommittedNodes(nodesStatus, localDesired)
+				ignoreNodesOfFailedTask(nodesStatus, localDesired)
 			}
 
 			if shouldRescheduleInFlight(lastTask) {

@@ -213,18 +213,20 @@ func CheckNodesStatus(logger zerolog.Logger, state *spec.Clusters, hc HealthChec
 	return result, nil
 }
 
-// forgetNotJoinedUncommittedNodes removes the nodes that did not join the kubernetes cluster and
-// are missing from the committed state, as the InFlight task is still adding them.
-func forgetNotJoinedUncommittedNodes(status UnknownNodeStatus, committed *spec.Clusters) {
+// ignoreNodesOfFailedTask removes from the not joined nodes those the failed task added.
+func ignoreNodesOfFailedTask(status UnknownNodeStatus, committed *spec.Clusters) {
 	clusterPrefix := committed.GetK8S().GetClusterInfo().Id() + "-"
-	committedNodes := make(map[string]bool)
+
+	committedNames := make(map[string]bool)
 	for _, np := range committed.GetK8S().GetClusterInfo().GetNodePools() {
 		for _, n := range np.Nodes {
-			committedNodes[strings.TrimPrefix(n.Name, clusterPrefix)] = true
+			committedNames[strings.TrimPrefix(n.Name, clusterPrefix)] = true
 		}
 	}
+
+	addedByFailedTask := func(n NodeDescription) bool { return !committedNames[n.K8sName] }
 	for np, nodes := range status.NotJoinedKubernetesNodes {
-		nodes = slices.DeleteFunc(nodes, func(n NodeDescription) bool { return !committedNodes[n.K8sName] })
+		nodes = slices.DeleteFunc(nodes, addedByFailedTask)
 		if len(nodes) == 0 {
 			delete(status.NotJoinedKubernetesNodes, np)
 			continue
