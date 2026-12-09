@@ -100,8 +100,16 @@ message InfraNodePool {
   repeated Node built = 9;
   // Where the nodepool is in its lifecycle.
   Phase phase = 11;
-  // Fingerprint of what the built nodes of a kubernetes nodepool were prepared with for joining.
-  string preparationFingerprint = 12;
+  // What the built nodes of a kubernetes nodepool were prepared with for joining.
+  Preparation preparation = 12;
+}
+
+// Preparation is what nodes of a kubernetes nodepool are prepared with for joining the cluster.
+message Preparation {
+  string kubernetesVersion = 1;
+  // Whether the nodes use the installation proxy, as the nodes already joined do.
+  bool proxy = 2;
+  string containerdConfig = 3;
 }
 
 // InfraTask is a task of the warm nodepool buffer, worked on next to the InFlight task.
@@ -110,6 +118,8 @@ message InfraTask {
   Task task = 2;
   Workflow.Status status = 3;
   string description = 4;
+  // What a build of kubernetes nodes prepares them with, decided when it spawns their VMs.
+  Preparation preparation = 5;
 }
 
 message Clusters {

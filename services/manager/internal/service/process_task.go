@@ -253,7 +253,7 @@ func processInfraTask(
 func resultOfStage(task *spec.Task, work Work) bool {
 	stage := infraTaskStage(task)
 	kind := store.Terraformer
-	if _, ok := infraTaskPipeline(task)[stage].GetStageKind().(*spec.Stage_Ansibler); ok {
+	if stage == infraStagePreparation {
 		kind = store.Ansibler
 	}
 	return work.TaskStage == stage && work.Stage == kind

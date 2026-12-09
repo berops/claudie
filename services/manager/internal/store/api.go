@@ -92,15 +92,15 @@ type ClusterState struct {
 // InfraNodePool is an entry of the warm nodepool buffer. The nodepool and the task carry
 // credentials, so they are stored marshalled, as the current state is.
 type InfraNodePool struct {
-	ClusterId              string     `bson:"clusterId"`
-	Nodepool               string     `bson:"nodepool"`
-	Phase                  string     `bson:"phase"`
-	Building               []Node     `bson:"building"`
-	Built                  []Node     `bson:"built"`
-	Leaving                []Node     `bson:"leaving"`
-	Destroyable            []Node     `bson:"destroyable"`
-	Task                   *InfraTask `bson:"task"`
-	PreparationFingerprint string     `bson:"preparationFingerprint"`
+	ClusterId   string       `bson:"clusterId"`
+	Nodepool    string       `bson:"nodepool"`
+	Phase       string       `bson:"phase"`
+	Building    []Node       `bson:"building"`
+	Built       []Node       `bson:"built"`
+	Leaving     []Node       `bson:"leaving"`
+	Destroyable []Node       `bson:"destroyable"`
+	Task        *InfraTask   `bson:"task"`
+	Preparation *Preparation `bson:"preparation"`
 	// NodepoolSpec is the marshalled [spec.NodePool].
 	NodepoolSpec []byte `bson:"nodepoolSpec"`
 }
@@ -121,7 +121,14 @@ type InfraTask struct {
 	Status      string `bson:"status"`
 	Description string `bson:"description"`
 	// Task is the marshalled [spec.Task].
-	Task []byte `bson:"task"`
+	Task        []byte       `bson:"task"`
+	Preparation *Preparation `bson:"preparation"`
+}
+
+type Preparation struct {
+	KubernetesVersion string `bson:"kubernetesVersion"`
+	Proxy             bool   `bson:"proxy"`
+	ContainerdConfig  string `bson:"containerdConfig"`
 }
 
 type Counters struct {

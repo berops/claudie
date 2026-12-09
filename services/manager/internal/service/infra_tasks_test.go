@@ -151,8 +151,12 @@ func TestScheduleInfraTasksBuildsInANewRegionOnceItsCommonInfraExists(t *testing
 }
 
 // completeBuild completes the build of the task of the entry with the result, and the preparation after it.
+// What the nodes are prepared with is decided as publishing the build decides it.
 func completeBuild(t *testing.T, buffer map[string]*spec.InfraNodePool, key string, current *spec.Clusters, result *spec.TaskResult) {
 	t.Helper()
+	if e := buffer[key]; e.GetTask().GetTask().GetUpdate().GetTfAddK8SNodes() != nil {
+		e.Task.Preparation = preparationToJoin(current, e.Nodepool)
+	}
 	if err := completeInfraTask(buffer, key, current, result); err != nil {
 		t.Fatalf("completing the build: %v", err)
 	}
@@ -172,7 +176,7 @@ func TestCompleteInfraTaskPreparesTheBuiltNodes(t *testing.T) {
 	if err := completeInfraTask(buffer, key, current, buildResult(withPublicState(desired))); err != nil {
 		t.Fatalf("completing the build: %v", err)
 	}
-	if got, want := infraTaskStage(buffer[key].GetTask().GetTask()), uint32(1); got != want {
+	if got, want := infraTaskStage(buffer[key].GetTask().GetTask()), infraStagePreparation; got != want {
 		t.Fatalf("stage of the task after the build = %d, want %d", got, want)
 	}
 	if got, want := buffer[key].GetTask().GetStatus(), spec.Workflow_WAIT_FOR_PICKUP; got != want {
@@ -206,6 +210,32 @@ func TestCompleteInfraTaskRecordsTheNodesBuiltOncePrepared(t *testing.T) {
 	}
 	if staleBuild(current, buffer[key], desired.K8S.ClusterInfo.NodePools[0]) {
 		t.Fatalf("build of nodepool work is stale right after its preparation, want it joinable")
+	}
+}
+
+func TestBuildPreparedDifferentlyDestroysTheNodesBuiltBefore(t *testing.T) {
+	current := bufferState(withCount(bufferNodePool("work", "work-1")))
+	withWork2 := bufferState(withCount(bufferNodePool("work", "work-1", "work-2")))
+	withWork3 := bufferState(withCount(bufferNodePool("work", "work-1", "work-2", "work-3")))
+	id := current.K8S.ClusterInfo.Id()
+	key := spec.WarmNodePoolBufferKey(id, "work")
+	buffer := make(map[string]*spec.InfraNodePool)
+	scheduleInfraTasks(buffer, current, withWork2, nil, nil)
+	completeBuild(t, buffer, key, current, buildResult(withPublicState(withWork2)))
+
+	upgraded := proto.Clone(current).(*spec.Clusters)
+	upgraded.K8S.Kubernetes = current.K8S.Kubernetes + "-upgraded"
+	scheduleInfraTasks(buffer, upgraded, withWork3, nil, nil)
+	completeBuild(t, buffer, key, upgraded, buildResult(withPublicState(withWork3)))
+
+	if got, want := builtWorkNodes(buffer, id), []string{"work-3"}; !slices.Equal(got, want) {
+		t.Fatalf("built nodes of nodepool work after a build for the upgraded cluster = %v, want %v", got, want)
+	}
+	if got, want := destroyableWorkNodes(buffer, id), []string{"work-2"}; !slices.Equal(got, want) {
+		t.Fatalf("destroyable nodes of nodepool work built before the upgrade = %v, want %v", got, want)
+	}
+	if staleBuild(upgraded, buffer[key], withWork3.K8S.ClusterInfo.NodePools[0]) {
+		t.Fatalf("build of node work-3 for the upgraded cluster is stale, want it joinable")
 	}
 }
 
@@ -250,10 +280,10 @@ func TestStaleBuiltNodesAnInFlightTaskJoinsAreKept(t *testing.T) {
 	current := bufferState(withCount(bufferNodePool("work", "work-1")))
 	id := current.K8S.ClusterInfo.Id()
 	buffer := map[string]*spec.InfraNodePool{spec.WarmNodePoolBufferKey(id, "work"): {
-		ClusterId:              id,
-		Nodepool:               nodepools.WithoutNodes(current.K8S.ClusterInfo.NodePools[0]),
-		Built:                  []*spec.Node{{Name: "work-2"}},
-		PreparationFingerprint: "stale",
+		ClusterId:   id,
+		Nodepool:    nodepools.WithoutNodes(current.K8S.ClusterInfo.NodePools[0]),
+		Built:       []*spec.Node{{Name: "work-2"}},
+		Preparation: &spec.Preparation{KubernetesVersion: "stale"},
 	}}
 	joining := bufferState(withCount(bufferNodePool("work", "work-1", "work-2")))
 	join := &spec.TaskEvent{Task: stateUpdateTask(joining, func(*spec.Update) {})}
@@ -525,10 +555,10 @@ func TestScheduleJoinsInNodePoolsSkipsStaleBuilds(t *testing.T) {
 	desired.K8S.ClusterInfo.NodePools[0].Nodes[1].Public = builtPublic
 	id := current.K8S.ClusterInfo.Id()
 	buffer := map[string]*spec.InfraNodePool{spec.WarmNodePoolBufferKey(id, "work"): {
-		ClusterId:              id,
-		Nodepool:               nodepools.WithoutNodes(current.K8S.ClusterInfo.NodePools[0]),
-		Built:                  []*spec.Node{{Name: "work-2", Public: builtPublic}},
-		PreparationFingerprint: "stale",
+		ClusterId:   id,
+		Nodepool:    nodepools.WithoutNodes(current.K8S.ClusterInfo.NodePools[0]),
+		Built:       []*spec.Node{{Name: "work-2", Public: builtPublic}},
+		Preparation: &spec.Preparation{KubernetesVersion: "stale"},
 	}}
 	diff := NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{"work": {"work-2"}}}
 
@@ -724,7 +754,7 @@ func TestNodesBuiltIntoANodePoolAwaitingARollingUpdateAreBuiltWithItsCurrentTemp
 
 	scheduleInfraTasks(buffer, current, desired, nil, nil)
 	e := buffer[key]
-	e.Built, e.Building, e.Task, e.PreparationFingerprint = e.Building, nil, nil, joinPreparationFingerprint(current, desired.K8S.ClusterInfo.NodePools[0])
+	e.Built, e.Building, e.Task, e.Preparation = e.Building, nil, nil, preparationToJoin(current, desired.K8S.ClusterInfo.NodePools[0])
 	settleBuffer(buffer, current, desired, nil)
 	scheduleInfraTasks(buffer, current, desired, nil, nil)
 

@@ -1,8 +1,6 @@
 package service
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -19,65 +17,79 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// Stages of the pipeline of a task of the buffer.
+const (
+	infraStageVMs         uint32 = iota // terraformer spawning or destroying the VMs
+	infraStagePreparation               // ansibler preparing the built VMs, only for builds
+)
+
+// infraTaskStage returns the stage the task of the buffer is at. A build whose update carries the
+// added nodes, rather than the nodes to spawn, already spawned them and prepares them.
+func infraTaskStage(task *spec.Task) uint32 {
+	if preparesSpawnedVMs(task.GetUpdate()) {
+		return infraStagePreparation
+	}
+	return infraStageVMs
+}
+
 // infraTaskPipeline returns the stages of the task of the buffer: nodes it builds are prepared
 // for joining right after.
-func infraTaskPipeline(task *spec.Task) []*spec.Stage {
-	update := task.GetUpdate()
-	if !builds(update) && !prepares(update) {
-		return []*spec.Stage{{
+func infraTaskPipeline(t *spec.InfraTask) []*spec.Stage {
+	update := t.GetTask().GetUpdate()
+	destroysVMs := update.GetDeletedK8SNodes() != nil || update.GetDeletedLoadBalancerNodes() != nil
+
+	about := "Spawning VMs for new nodes"
+	if destroysVMs {
+		about = "Destroying VMs of removed nodes"
+	}
+
+	pipeline := []*spec.Stage{
+		{
 			StageKind: &spec.Stage_Terraformer{
 				Terraformer: &spec.StageTerraformer{
 					Description: &spec.StageDescription{
 						About:      "Reconciling infrastructure of nodepool",
 						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
 					},
-					SubPasses: []*spec.StageTerraformer_SubPass{{
-						Kind:        spec.StageTerraformer_UPDATE_NODEPOOLS,
-						Description: &spec.StageDescription{About: "Destroying VMs of removed nodes", ErrorLevel: spec.ErrorLevel_ERROR_FATAL},
-					}},
+					SubPasses: []*spec.StageTerraformer_SubPass{
+						{
+							Kind: spec.StageTerraformer_UPDATE_NODEPOOLS,
+							Description: &spec.StageDescription{
+								About:      about,
+								ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+							},
+						},
+					},
 				},
-			},
-		}}
-	}
-	return []*spec.Stage{{
-		StageKind: &spec.Stage_Terraformer{
-			Terraformer: &spec.StageTerraformer{
-				Description: &spec.StageDescription{
-					About:      "Reconciling infrastructure of nodepool",
-					ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
-				},
-				SubPasses: []*spec.StageTerraformer_SubPass{{
-					Kind:        spec.StageTerraformer_UPDATE_NODEPOOLS,
-					Description: &spec.StageDescription{About: "Spawning VMs for new nodes", ErrorLevel: spec.ErrorLevel_ERROR_FATAL},
-				}},
 			},
 		},
-	}, preparationStage(update)}
-}
-
-// infraTaskStage returns the index of the stage of its pipeline the task of the buffer is at.
-func infraTaskStage(task *spec.Task) uint32 {
-	if prepares(task.GetUpdate()) {
-		return 1
 	}
-	return 0
-}
 
-// preparationStage returns the stage preparing the nodes the update builds for joining.
-func preparationStage(update *spec.Update) *spec.Stage {
+	if destroysVMs {
+		return pipeline
+	}
+
 	var passes []*spec.StageAnsibler_SubPass
-	k8s := update.GetTfAddK8SNodes() != nil || update.GetAddedK8SNodes() != nil
-	if k8s && preparesWithProxy(update) {
+
+	if t.GetPreparation().GetProxy() {
 		passes = append(passes, &spec.StageAnsibler_SubPass{
-			Kind:        spec.StageAnsibler_UPDATE_PROXY_ENVS_ON_NEW_NODES,
-			Description: &spec.StageDescription{About: "Setting the proxy environment of the new nodes", ErrorLevel: spec.ErrorLevel_ERROR_FATAL},
+			Kind: spec.StageAnsibler_UPDATE_PROXY_ENVS_ON_NEW_NODES,
+			Description: &spec.StageDescription{
+				About:      "Setting the proxy environment of the new nodes",
+				ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+			},
 		})
 	}
+
 	passes = append(passes, &spec.StageAnsibler_SubPass{
-		Kind:        spec.StageAnsibler_PREPARE_NODES,
-		Description: &spec.StageDescription{About: "Installing the requirements of the new nodes", ErrorLevel: spec.ErrorLevel_ERROR_FATAL},
+		Kind: spec.StageAnsibler_PREPARE_NODES,
+		Description: &spec.StageDescription{
+			About:      "Installing the requirements of the new nodes",
+			ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+		},
 	})
-	return &spec.Stage{
+
+	return append(pipeline, &spec.Stage{
 		StageKind: &spec.Stage_Ansibler{
 			Ansibler: &spec.StageAnsibler{
 				Description: &spec.StageDescription{
@@ -87,51 +99,33 @@ func preparationStage(update *spec.Update) *spec.Stage {
 				SubPasses: passes,
 			},
 		},
-	}
+	})
 }
 
-// preparesWithProxy returns whether the nodes the update adds to the kubernetes cluster are
-// prepared using the installation proxy, which they use if the nodes already joined use it.
-func preparesWithProxy(update *spec.Update) bool {
-	k8s := update.GetState().GetK8S()
-	if added := update.GetAddedK8SNodes(); added.GetNewNodePool() {
-		k8s = proto.Clone(k8s).(*spec.K8Scluster)
-		k8s.ClusterInfo.NodePools = nodepools.DeleteByName(k8s.ClusterInfo.NodePools, added.Nodepool)
-	}
-	return UsesProxy(k8s)
-}
-
-// preparationFingerprint returns the fingerprint of what nodes of the nodepool are prepared with
-// for joining a kubernetes cluster of the version, using the installation proxy or not.
-func preparationFingerprint(version string, proxy bool, np *spec.NodePool) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\n%t\n%s", version, proxy, np.GetContainerdConfig()))
-	return hex.EncodeToString(sum[:])
-}
-
-// preparationFingerprintOf returns the fingerprint of what the update prepares the nodes it adds
-// to the kubernetes cluster with.
-func preparationFingerprintOf(update *spec.Update) string {
-	k8s := update.GetState().GetK8S()
-	np := nodepools.FindByName(update.GetAddedK8SNodes().GetNodepool(), k8s.GetClusterInfo().GetNodePools())
-	return preparationFingerprint(k8s.GetKubernetes(), preparesWithProxy(update), np)
-}
-
-// joinPreparationFingerprint returns the fingerprint of what the nodes of the desired nodepool are
-// to be prepared with for an InFlight task to join them into the current kubernetes cluster.
-func joinPreparationFingerprint(current *spec.Clusters, desired *spec.NodePool) string {
+// preparationToJoin returns what nodes of the nodepool must be prepared with to join the current
+// kubernetes cluster: its version, whether it uses the installation proxy, and the containerd config.
+func preparationToJoin(current *spec.Clusters, nodepool *spec.NodePool) *spec.Preparation {
 	k8s := current.GetK8S()
-	np := desired
-	if existing := nodepools.FindByName(desired.GetName(), k8s.GetClusterInfo().GetNodePools()); existing != nil {
-		np = existing
+	containerdConfig := nodepool.GetContainerdConfig()
+	// A nodepool already in the cluster joins nodes with the containerd config it has there.
+	if joined := nodepools.FindByName(nodepool.GetName(), k8s.GetClusterInfo().GetNodePools()); joined != nil {
+		containerdConfig = joined.GetContainerdConfig()
 	}
-	return preparationFingerprint(k8s.GetKubernetes(), UsesProxy(k8s), np)
+	return &spec.Preparation{
+		KubernetesVersion: k8s.GetKubernetes(),
+		Proxy:             UsesProxy(k8s),
+		ContainerdConfig:  containerdConfig,
+	}
 }
 
-// staleBuild returns whether the built nodes of the entry were prepared with other than what
-// joining them into the current kubernetes cluster as nodes of the desired nodepool needs.
+// staleBuild returns whether the built nodes of the entry were prepared with something other than
+// what joining them into the current kubernetes cluster as nodes of the desired nodepool needs.
 func staleBuild(current *spec.Clusters, e *spec.InfraNodePool, desired *spec.NodePool) bool {
-	k8s := e.GetClusterId() == current.GetK8S().GetClusterInfo().Id()
-	return k8s && desired != nil && len(e.GetBuilt()) > 0 && e.GetPreparationFingerprint() != joinPreparationFingerprint(current, desired)
+	// Only built nodes of a kubernetes nodepool record what they were prepared with.
+	if e.GetPreparation() == nil || desired == nil || len(e.GetBuilt()) == 0 {
+		return false
+	}
+	return !proto.Equal(e.Preparation, preparationToJoin(current, desired))
 }
 
 // settleBuffer abandons the nodepools being added that are neither desired nor part of the
@@ -524,13 +518,14 @@ func setAddedNodes(update *spec.Update, clusterID, nodepool string, nodes []*spe
 	update.Delta = &spec.Update_TfAddLoadBalancerNodes{TfAddLoadBalancerNodes: add}
 }
 
-// builds returns whether the update builds nodes of a nodepool.
-func builds(update *spec.Update) bool {
+// spawnsVMs returns whether the update of a build still has to spawn the VMs of its nodes.
+func spawnsVMs(update *spec.Update) bool {
 	return update.GetTfAddK8SNodes() != nil || update.GetTfAddLoadBalancerNodes() != nil
 }
 
-// prepares returns whether the update prepares the nodes it built for joining.
-func prepares(update *spec.Update) bool {
+// preparesSpawnedVMs returns whether the update of a build spawned the VMs of its nodes and prepares
+// them for joining, as the result of spawning them replaces the nodes to spawn with the added nodes.
+func preparesSpawnedVMs(update *spec.Update) bool {
 	return update.GetAddedK8SNodes() != nil || update.GetAddedLoadBalancerNodes() != nil
 }
 
@@ -562,19 +557,19 @@ func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, curren
 	whole, deleted := deletedNodes(task.GetUpdate())
 
 	switch update := task.GetUpdate(); {
-	case builds(update):
+	case spawnsVMs(update):
 		if built, ok := result.GetResult().(*spec.TaskResult_Update); ok {
 			if err := task.ConsumeUpdateResult(built); err != nil {
 				return err
 			}
 		}
-		if !prepares(task.GetUpdate()) {
+		if !preparesSpawnedVMs(task.GetUpdate()) {
 			return errors.New("the result of the build carries no built nodes")
 		}
 		e.Task.Task = task
 		e.Task.Status = spec.Workflow_WAIT_FOR_PICKUP
 		return nil
-	case prepares(update):
+	case preparesSpawnedVMs(update):
 		if err := recordBuilt(e, task); err != nil {
 			return err
 		}
@@ -599,7 +594,7 @@ func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, curren
 }
 
 // recordBuilt moves the nodes of the entry the update prepared from being built to built, along
-// with what they were prepared with. Built nodes prepared with different inputs record none.
+// with what they were prepared with. Nodes built before with something else are destroyed.
 func recordBuilt(e *spec.InfraNodePool, task *spec.Task) error {
 	state, err := task.MutableClusters()
 	if err != nil {
@@ -611,12 +606,11 @@ func recordBuilt(e *spec.InfraNodePool, task *spec.Task) error {
 	}
 
 	if update := task.GetUpdate(); update.GetAddedK8SNodes() != nil {
-		switch fingerprint := preparationFingerprintOf(update); {
-		case len(e.Built) == 0:
-			e.PreparationFingerprint = fingerprint
-		case e.PreparationFingerprint != fingerprint:
-			e.PreparationFingerprint = ""
+		if !proto.Equal(e.Preparation, e.Task.GetPreparation()) {
+			e.Destroyable = append(e.Destroyable, e.Built...)
+			e.Built = nil
 		}
+		e.Preparation = e.Task.GetPreparation()
 	}
 
 	for _, n := range nodepools.FindByName(e.Nodepool.Name, *nps).GetNodes() {
@@ -694,7 +688,9 @@ func failInfraTask(buffer map[string]*spec.InfraNodePool, key, description strin
 	e := buffer[key]
 	e.Task.Status = spec.Workflow_ERROR
 	e.Task.Description = description
-	if update := e.Task.GetTask().GetUpdate(); builds(update) || prepares(update) {
+	update := e.Task.GetTask().GetUpdate()
+	destroysVMs := update.GetDeletedK8SNodes() != nil || update.GetDeletedLoadBalancerNodes() != nil
+	if !destroysVMs {
 		e.Destroyable = append(e.Destroyable, e.Building...)
 		e.Building = nil
 	}

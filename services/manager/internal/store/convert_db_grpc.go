@@ -555,13 +555,13 @@ func ConvertToGRPCWarmNodePoolBuffer(buffer []InfraNodePool) (map[string]*spec.I
 	out := make(map[string]*spec.InfraNodePool, len(buffer))
 	for _, e := range buffer {
 		entry := &spec.InfraNodePool{
-			ClusterId:              e.ClusterId,
-			Phase:                  spec.InfraNodePool_Phase(spec.InfraNodePool_Phase_value[e.Phase]),
-			Building:               convertToGRPCNodes(e.Building),
-			Built:                  convertToGRPCNodes(e.Built),
-			Leaving:                convertToGRPCNodes(e.Leaving),
-			Destroyable:            convertToGRPCNodes(e.Destroyable),
-			PreparationFingerprint: e.PreparationFingerprint,
+			ClusterId:   e.ClusterId,
+			Phase:       spec.InfraNodePool_Phase(spec.InfraNodePool_Phase_value[e.Phase]),
+			Building:    convertToGRPCNodes(e.Building),
+			Built:       convertToGRPCNodes(e.Built),
+			Leaving:     convertToGRPCNodes(e.Leaving),
+			Destroyable: convertToGRPCNodes(e.Destroyable),
+			Preparation: convertToGRPCPreparation(e.Preparation),
 		}
 		if e.NodepoolSpec != nil {
 			entry.Nodepool = new(spec.NodePool)
@@ -574,6 +574,7 @@ func ConvertToGRPCWarmNodePoolBuffer(buffer []InfraNodePool) (map[string]*spec.I
 				Id:          e.Task.Id,
 				Status:      spec.Workflow_Status(spec.Workflow_Status_value[e.Task.Status]),
 				Description: e.Task.Description,
+				Preparation: convertToGRPCPreparation(e.Task.Preparation),
 			}
 			if e.Task.Task != nil {
 				task, err := ConvertToGRPCTask(e.Task.Task)
@@ -596,14 +597,14 @@ func ConvertFromGRPCWarmNodePoolBuffer(buffer map[string]*spec.InfraNodePool) ([
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
 		e := buffer[key]
 		entry := InfraNodePool{
-			ClusterId:              e.GetClusterId(),
-			Nodepool:               e.GetNodepool().GetName(),
-			Phase:                  e.GetPhase().String(),
-			Building:               convertFromGRPCNodes(e.GetBuilding()),
-			Built:                  convertFromGRPCNodes(e.GetBuilt()),
-			Leaving:                convertFromGRPCNodes(e.GetLeaving()),
-			Destroyable:            convertFromGRPCNodes(e.GetDestroyable()),
-			PreparationFingerprint: e.GetPreparationFingerprint(),
+			ClusterId:   e.GetClusterId(),
+			Nodepool:    e.GetNodepool().GetName(),
+			Phase:       e.GetPhase().String(),
+			Building:    convertFromGRPCNodes(e.GetBuilding()),
+			Built:       convertFromGRPCNodes(e.GetBuilt()),
+			Leaving:     convertFromGRPCNodes(e.GetLeaving()),
+			Destroyable: convertFromGRPCNodes(e.GetDestroyable()),
+			Preparation: convertFromGRPCPreparation(e.GetPreparation()),
 		}
 		if np := e.GetNodepool(); np != nil {
 			b, err := marshaller.Marshal(np)
@@ -617,6 +618,7 @@ func ConvertFromGRPCWarmNodePoolBuffer(buffer map[string]*spec.InfraNodePool) ([
 				Id:          t.GetId(),
 				Status:      t.GetStatus().String(),
 				Description: t.GetDescription(),
+				Preparation: convertFromGRPCPreparation(t.GetPreparation()),
 			}
 			if task := t.GetTask(); task != nil {
 				b, err := ConvertFromGRPCTask(task)
@@ -629,6 +631,20 @@ func ConvertFromGRPCWarmNodePoolBuffer(buffer map[string]*spec.InfraNodePool) ([
 		out = append(out, entry)
 	}
 	return out, nil
+}
+
+func convertToGRPCPreparation(p *Preparation) *spec.Preparation {
+	if p == nil {
+		return nil
+	}
+	return &spec.Preparation{KubernetesVersion: p.KubernetesVersion, Proxy: p.Proxy, ContainerdConfig: p.ContainerdConfig}
+}
+
+func convertFromGRPCPreparation(p *spec.Preparation) *Preparation {
+	if p == nil {
+		return nil
+	}
+	return &Preparation{KubernetesVersion: p.GetKubernetesVersion(), Proxy: p.GetProxy(), ContainerdConfig: p.GetContainerdConfig()}
 }
 
 func convertToGRPCNodes(nodes []Node) []*spec.Node {

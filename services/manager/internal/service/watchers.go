@@ -13,6 +13,7 @@ import (
 	"github.com/berops/claudie/api/manifest"
 	"github.com/berops/claudie/internal/loggerutils"
 	"github.com/berops/claudie/internal/natsutils"
+	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/berops/claudie/services/manager/internal/service/metrics"
 	"github.com/berops/claudie/services/manager/internal/store"
@@ -396,10 +397,15 @@ func (s *Service) publishInfraTasks(ctx context.Context, inputManifestName, clus
 
 		// Preparing the built nodes keeps the state holding them.
 		stage := infraTaskStage(t.Task)
-		if stage == 0 {
+		if stage == infraStageVMs {
 			if err := rebaseOnCurrent(t.Task, current); err != nil {
 				logger.Err(err).Msgf("Failed to rebase infra task %q on the current state", t.Id)
 				continue
+			}
+			// Decided now, as what the cluster joins nodes with may change before they are prepared.
+			if update := t.Task.GetUpdate(); update.GetTfAddK8SNodes() != nil {
+				built := nodepools.FindByName(buffer[key].GetNodepool().GetName(), update.GetState().GetK8S().GetClusterInfo().GetNodePools())
+				t.Preparation = preparationToJoin(current, built)
 			}
 		}
 		task, err := proto.Marshal(t.Task)
@@ -407,7 +413,7 @@ func (s *Service) publishInfraTasks(ctx context.Context, inputManifestName, clus
 			logger.Err(err).Msgf("Failed to marshal infra task %q", t.Id)
 			continue
 		}
-		msg, _, err := messageForStage(inputManifestName, cluster, t.Id, task, stage, infraTaskPipeline(t.Task), buffer)
+		msg, _, err := messageForStage(inputManifestName, cluster, t.Id, task, stage, infraTaskPipeline(t), buffer)
 		if err != nil {
 			logger.Err(err).Msgf("Ignoring infra task %q", t.Id)
 			continue
