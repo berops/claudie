@@ -151,7 +151,7 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 			}
 
 			// The infrastructure of nodepools outside of the current state is destroyed along with the clusters.
-			del = withOutsideNodePools(del, state.WarmNodePoolBuffer)
+			del = withBufferedNodePools(del, state.WarmNodePoolBuffer)
 
 			if err := managementcluster.DeleteKubeconfig(pending.Name, del); err != nil {
 				logger.Err(err).Msg("Failed to delete kubeconfig secret in the management cluster")

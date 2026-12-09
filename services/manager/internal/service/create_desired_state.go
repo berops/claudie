@@ -64,7 +64,7 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 		// no two clusters (including LB) can share the same name.
 		current := pending.Clusters[cluster].GetCurrent()
 		// Nodepools outside of the current state keep their names and immutable state until joined.
-		currentWithBufferedNodePools := withOutsideNodePools(current, pending.Clusters[cluster].GetWarmNodePoolBuffer())
+		currentWithBufferedNodePools := withBufferedNodePools(current, pending.Clusters[cluster].GetWarmNodePoolBuffer())
 
 		// Resolve references to same nodopool types used in both
 		// states, current and desired.

@@ -372,7 +372,7 @@ func HandleLoadBalancerUnknownNodes(r LoadBalancerUnreachableNodes) (*spec.TaskE
 
 			// If any other parts of the infra is unresponsive this task will not be blocked by it.
 			// The infrastructure of its nodepools outside of the current state is destroyed along with it.
-			next := ScheduleRawDeleteLoadBalancer(withOutsideNodePools(r.Current, r.Buffer), id, &unreachableInfra)
+			next := ScheduleRawDeleteLoadBalancer(withBufferedNodePools(r.Current, r.Buffer), id, &unreachableInfra)
 			return next, nil
 		}
 

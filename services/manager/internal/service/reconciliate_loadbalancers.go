@@ -202,7 +202,7 @@ func PostKubernetesDiff(r LoadBalancersReconciliate) *spec.TaskEvent {
 	// Deletion need to follow after addition/modifications.
 	for _, lb := range r.Diff.Deleted {
 		// Deleting the loadbalancer also destroys the infrastructure of its nodepools outside of the current state.
-		return ScheduleDeleteLoadBalancer(r.Proxy.CurrentUsed, withOutsideNodePools(r.Current, r.Buffer), lb)
+		return ScheduleDeleteLoadBalancer(r.Proxy.CurrentUsed, withBufferedNodePools(r.Current, r.Buffer), lb)
 	}
 
 	return nil
@@ -1587,7 +1587,7 @@ func ScheduleRollingUpdateLoadBalancer(
 ) *spec.TaskEvent {
 	// The new nodepool must not reuse what nodepools outside of the current state hold.
 	newNodePool, err := CreateNodePoolForRollingUpdate(
-		withOutsideNodePools(current, buffer),
+		withBufferedNodePools(current, buffer),
 		&cid,
 		np,
 		templates,

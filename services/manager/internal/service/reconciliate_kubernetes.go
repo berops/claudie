@@ -1792,7 +1792,7 @@ func ScheduleRollingUpdate(
 ) *spec.TaskEvent {
 	// The new nodepool must not reuse what nodepools outside of the current state hold.
 	newNodePool, err := CreateNodePoolForRollingUpdate(
-		withOutsideNodePools(current, buffer),
+		withBufferedNodePools(current, buffer),
 		nil,
 		np,
 		templates,

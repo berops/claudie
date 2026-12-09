@@ -343,9 +343,9 @@ func bufferedNodes(buffer map[string]*spec.InfraNodePool, task *spec.Task) map[s
 	return out
 }
 
-// withOutsideNodePools returns a copy of the state with the nodepools outside of it merged in,
-// without nodes, so that destroying the clusters also renders their infrastructure.
-func withOutsideNodePools(state *spec.Clusters, buffer map[string]*spec.InfraNodePool) *spec.Clusters {
+// withBufferedNodePools returns a copy of the state with the nodepools the buffer holds outside
+// of it merged in, without nodes, so that destroying the clusters also renders their infrastructure.
+func withBufferedNodePools(state *spec.Clusters, buffer map[string]*spec.InfraNodePool) *spec.Clusters {
 	if state == nil {
 		return nil
 	}
@@ -363,7 +363,7 @@ func withOutsideNodePools(state *spec.Clusters, buffer map[string]*spec.InfraNod
 }
 
 // withoutCarriedNodePools removes from the state of the committed task the nodepools outside of
-// the current state it only carries, as [withOutsideNodePools] merged them in to keep their
+// the current state it only carries, as [withBufferedNodePools] merged them in to keep their
 // common infrastructure: the dynamic nodepools without nodes the current state lacks and the task
 // does not add, whether or not the buffer still holds them.
 func withoutCarriedNodePools(state, current *spec.Clusters, update *spec.Update) {

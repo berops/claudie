@@ -305,13 +305,13 @@ func TestBufferedNodesIncludesNodePoolsBuiltWithoutNodes(t *testing.T) {
 	}
 }
 
-func TestWithOutsideNodePoolsMergesOnlyMissingNodePools(t *testing.T) {
+func TestWithBufferedNodePoolsMergesOnlyMissingNodePools(t *testing.T) {
 	current := bufferState(bufferNodePool("work", "work-1"))
 	buffer := make(map[string]*spec.InfraNodePool)
 	recordInFlight(buffer, &spec.TaskEvent{Task: addNodePool(current, bufferNodePool("far", "far-1"))})
 	recordInFlight(buffer, &spec.TaskEvent{Task: addNodePool(current, bufferNodePool("work", "work-1"))})
 
-	merged := withOutsideNodePools(current, buffer)
+	merged := withBufferedNodePools(current, buffer)
 	if got, want := helperNodepoolNames(merged.K8S.ClusterInfo), []string{"work", "far"}; !slices.Equal(got, want) {
 		t.Fatalf("nodepools with the outside ones merged = %v, want %v", got, want)
 	}

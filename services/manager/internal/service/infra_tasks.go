@@ -711,7 +711,7 @@ func removingNodePool(buffer map[string]*spec.InfraNodePool, current *spec.Clust
 func ScheduleRemoveCommonInfra(current *spec.Clusters, buffer map[string]*spec.InfraNodePool, removing *spec.InfraNodePool) *spec.TaskEvent {
 	others := maps.Clone(buffer)
 	delete(others, spec.WarmNodePoolBufferKey(removing.ClusterId, removing.Nodepool.Name))
-	state := withOutsideNodePools(current, others)
+	state := withBufferedNodePools(current, others)
 	update := &spec.Update{State: &spec.Update_State{K8S: state.K8S, LoadBalancers: state.GetLoadBalancers().GetClusters()}}
 	setDeletedNodes(update, removing.ClusterId, removing.Nodepool.Name, nil, proto.Clone(removing.Nodepool).(*spec.NodePool))
 
