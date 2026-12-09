@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/berops/claudie/internal/clusters"
-	"github.com/berops/claudie/internal/extemplates/extofu"
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/rs/zerolog/log"
@@ -269,45 +268,6 @@ func findNodePool(c *spec.Clusters, clusterID, name string) *spec.NodePool {
 		return nodepools.FindByName(name, *nps)
 	}
 	return nil
-}
-
-// heldNodeNames returns the names of the nodes of the nodepool whose infrastructure the buffer
-// still holds.
-func heldNodeNames(buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) []string {
-	e := buffer[spec.WarmNodePoolBufferKey(clusterID, nodepool)]
-	return nodepools.NodeNames(slices.Concat(e.GetLeaving(), e.GetDestroyable()))
-}
-
-// holdsNodePool returns whether the nodepool the buffer holds is the desired nodepool. A nodepool
-// of the current state is, as its nodes are built as part of it until a rolling update replaces it.
-// One outside of it is as long as it has the same common infrastructure and machines.
-func holdsNodePool(e *spec.InfraNodePool, np *spec.NodePool) bool {
-	if e.Phase == phaseJoined {
-		return true
-	}
-	held, desired := e.Nodepool.GetDynamicNodePool(), np.GetDynamicNodePool()
-	sameMachines := held.GetServerType() == desired.GetServerType() &&
-		held.GetImage() == desired.GetImage() &&
-		held.GetStorageDiskSize() == desired.GetStorageDiskSize() &&
-		held.GetZone() == desired.GetZone() &&
-		held.GetSpot() == desired.GetSpot() &&
-		proto.Equal(held.GetMachineSpec(), desired.GetMachineSpec())
-	return sameMachines && extofu.SameCommonInfra(e.Nodepool, np)
-}
-
-// reusableNodes returns the nodes of the desired nodepool the buffer builds or built, for the
-// desired state to keep, as long as the buffer does not tear the nodepool down and holds it.
-// Nodes still being built are returned without any of their infrastructure.
-func reusableNodes(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.NodePool) []*spec.Node {
-	if heldForTeardown(buffer, clusterID, np) {
-		return nil
-	}
-	e := buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)]
-	out := nodepools.CloneNodes(e.GetBuilt())
-	for _, n := range e.GetBuilding() {
-		out = append(out, &spec.Node{Name: n.Name, NodeType: n.NodeType, Status: n.Status})
-	}
-	return out
 }
 
 // bufferedNodes returns, keyed by cluster id, the nodes outside of the current state, leaving

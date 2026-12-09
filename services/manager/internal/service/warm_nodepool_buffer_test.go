@@ -237,17 +237,17 @@ func TestFailedInfraTaskIsScheduledAgain(t *testing.T) {
 	}
 }
 
-func TestPopulateDynamicNodesSkipsNamesTheBufferHolds(t *testing.T) {
+func TestPopulateDynamicNodesSkipsNamesOfNodesToDestroy(t *testing.T) {
 	current := bufferState(bufferNodePool("work"))
 	id := current.K8S.ClusterInfo.Id()
-	held := id + "-work-01"
-	buffer := drainedWorkNodes(current, held)
+	toDestroy := id + "-work-01"
+	buffer := drainedWorkNodes(current, toDestroy)
 	desired := bufferState(bufferNodePool("work"))
 	desired.K8S.ClusterInfo.NodePools[0].GetDynamicNodePool().Count = 1
 
 	PopulateDynamicNodesForClusters(desired, buffer)
-	if got := desired.K8S.ClusterInfo.NodePools[0].Nodes[0].Name; got == held {
-		t.Fatalf("name of the new node = %q, want a name other than the one the buffer holds", got)
+	if got := desired.K8S.ClusterInfo.NodePools[0].Nodes[0].Name; got == toDestroy {
+		t.Fatalf("name of the new node = %q, want a name other than %q of the node the buffer has to destroy", got, toDestroy)
 	}
 }
 
@@ -335,7 +335,7 @@ func TestRotateCredentialsUpdatesNodePoolsOutsideTheDesiredState(t *testing.T) {
 	}
 }
 
-func TestScheduleInfraTasksDestroysAbandonedNodePoolsNoTaskHolds(t *testing.T) {
+func TestScheduleInfraTasksDestroysAbandonedNodePoolsNoTaskCarries(t *testing.T) {
 	current := bufferState(bufferNodePool("work", "work-1"))
 	id := current.K8S.ClusterInfo.Id()
 	add := &spec.TaskEvent{Task: addNodePool(current, bufferNodePool("far", "far-1"))}
@@ -390,18 +390,18 @@ func TestAddedNodePoolOfAJoinOfANewNodePool(t *testing.T) {
 	}
 }
 
-func TestPopulateDynamicNodesWaitsForNamesTheBufferHolds(t *testing.T) {
+func TestPopulateDynamicNodesWaitsForNamesOfNodesToDestroy(t *testing.T) {
 	current := bufferState(bufferNodePool("work"))
 	id := current.K8S.ClusterInfo.Id()
-	var held []string
+	var toDestroy []string
 	for i := 1; i <= 200; i++ {
-		held = append(held, fmt.Sprintf("%s-work-%02x", id, i))
+		toDestroy = append(toDestroy, fmt.Sprintf("%s-work-%02x", id, i))
 	}
 	desired := bufferState(bufferNodePool("work"))
 	desired.K8S.ClusterInfo.NodePools[0].GetDynamicNodePool().Count = 100
 
-	PopulateDynamicNodesForClusters(desired, drainedWorkNodes(current, held...))
+	PopulateDynamicNodesForClusters(desired, drainedWorkNodes(current, toDestroy...))
 	if got, want := len(desired.K8S.ClusterInfo.NodePools[0].Nodes), 55; got != want {
-		t.Fatalf("new nodes of nodepool work while the buffer holds 200 names = %v, want %v", got, want)
+		t.Fatalf("new nodes of nodepool work while the buffer has 200 nodes to destroy = %v, want %v", got, want)
 	}
 }

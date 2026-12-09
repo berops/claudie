@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"google.golang.org/protobuf/proto"
 )
 
 // ErrCloudflareAPIForbidden is returned when the response to the endpoint of cloudflare returns code 403,
@@ -382,6 +383,17 @@ func (r *TemplateRepository) TemplatesPath(additionalSegments ...string) string 
 
 // Returns the URL with the HTTPS protocol.
 func (r *TemplateRepository) HttpsUrl() string { return "https://" + r.Endpoint.Url }
+
+// EqualInfra returns whether the dynamic nodepools build the same machines.
+func (n *NodePool) EqualInfra(other *NodePool) bool {
+	a, b := n.GetDynamicNodePool(), other.GetDynamicNodePool()
+	return a.GetServerType() == b.GetServerType() &&
+		a.GetImage() == b.GetImage() &&
+		a.GetStorageDiskSize() == b.GetStorageDiskSize() &&
+		a.GetZone() == b.GetZone() &&
+		a.GetSpot() == b.GetSpot() &&
+		proto.Equal(a.GetMachineSpec(), b.GetMachineSpec())
+}
 
 func (n *NodePool) Zone() string {
 	var sn string

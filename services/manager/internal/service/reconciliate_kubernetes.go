@@ -140,7 +140,8 @@ func joinableNodes(buffer map[string]*spec.InfraNodePool, current *spec.Clusters
 		}
 	}
 	built = slices.DeleteFunc(nodepools.NodeNames(withPublicIP), func(name string) bool { return !slices.Contains(added, name) })
-	empty := isNew && len(src.GetNodes()) == 0 && hasCommonInfra(buffer, current, clusterID, src) && !heldForTeardown(buffer, clusterID, src)
+	e := buffer[spec.WarmNodePoolBufferKey(clusterID, np)]
+	empty := isNew && len(src.GetNodes()) == 0 && hasCommonInfra(buffer, current, clusterID, src) && !waitsForTeardown(e, src)
 	return built, isNew, len(built) > 0 || empty
 }
 
@@ -155,14 +156,15 @@ func joinDiff(joining []*spec.NodePool, np string, built []string, isNew bool) N
 }
 
 // nodePoolToRegister returns the first added dynamic nodepool of the names whose common
-// infrastructure neither exists nor is held for teardown.
+// infrastructure neither exists nor waits for a teardown.
 func nodePoolToRegister(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID string, names []string, desired []*spec.NodePool, diff *NodePoolsDiffResult) *spec.NodePool {
 	for _, np := range names {
 		src := nodepools.FindByName(np, desired)
 		if _, isNew := diff.Added[np]; !isNew || src.GetDynamicNodePool() == nil {
 			continue
 		}
-		if hasCommonInfra(buffer, current, clusterID, src) || heldForTeardown(buffer, clusterID, src) {
+		e := buffer[spec.WarmNodePoolBufferKey(clusterID, np)]
+		if hasCommonInfra(buffer, current, clusterID, src) || waitsForTeardown(e, src) {
 			continue
 		}
 		return src

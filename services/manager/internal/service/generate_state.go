@@ -120,15 +120,24 @@ func PopulateEnvoyAdminPorts(state *spec.Clusters) {
 }
 
 // Same as [PopulateDynamicNodes] but goes over all of the clusters in `c`, keeping the nodes
-// the buffer builds or built, dropping the drained nodes it has to destroy, and without reusing
-// the names of nodes it still has to destroy.
+// the buffer builds or built, and without reusing the names of nodes it still has to destroy.
 func PopulateDynamicNodesForClusters(c *spec.Clusters, buffer map[string]*spec.InfraNodePool) {
 	populate := func(clusterID string, np *spec.NodePool) {
 		if np.GetDynamicNodePool() == nil {
 			return
 		}
-		nodepools.DeleteNodes(np, nodepools.NodeNames(buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)].GetDestroyable()))
-		PopulateDynamicNodes(clusterID, np, reusableNodes(buffer, clusterID, np), heldNodeNames(buffer, clusterID, np.Name)...)
+		e := buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)]
+		var reuse []*spec.Node
+		if !waitsForTeardown(e, np) {
+			reuse = nodepools.CloneNodes(e.GetBuilt())
+			// Nodes still being built are kept without any of their infrastructure.
+			for _, n := range e.GetBuilding() {
+				reuse = append(reuse, &spec.Node{Name: n.Name, NodeType: n.NodeType, Status: n.Status})
+			}
+		}
+		// New nodes must not reuse the names of nodes whose VMs still exist.
+		toDestroy := nodepools.NodeNames(slices.Concat(e.GetLeaving(), e.GetDestroyable()))
+		PopulateDynamicNodes(clusterID, np, reuse, toDestroy...)
 	}
 
 	k8sID := c.GetK8S().GetClusterInfo().Id()
@@ -174,7 +183,7 @@ func PopulateDynamicNodes(clusterID string, nodepool *spec.NodePool, reuse []*sp
 	for len(nodepool.Nodes) < int(dnp.Count) {
 		if len(names) >= math.MaxUint8 {
 			// The reserved names are freed once the buffer destroys their nodes.
-			log.Info().Str("cluster", clusterID).Msgf("nodepool %q waits for %v node names the buffer still holds", nodepool.Name, int(dnp.Count)-len(nodepool.Nodes))
+			log.Info().Str("cluster", clusterID).Msgf("nodepool %q waits for %v node names the buffer still has to destroy", nodepool.Name, int(dnp.Count)-len(nodepool.Nodes))
 			dnp.Count = int32(len(nodepool.Nodes))
 			break
 		}

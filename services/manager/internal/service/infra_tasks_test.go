@@ -101,7 +101,7 @@ func TestScheduleInfraTasksBuildsTheMissingDesiredNodes(t *testing.T) {
 	}
 }
 
-func TestScheduleInfraTasksSkipsNodesTheBufferHolds(t *testing.T) {
+func TestScheduleInfraTasksSkipsNodesTheBufferHasToDestroy(t *testing.T) {
 	current := bufferState(withCount(bufferNodePool("work", "work-1")))
 	desired := bufferState(withCount(bufferNodePool("work", "work-1", "work-2")))
 	id := current.K8S.ClusterInfo.Id()

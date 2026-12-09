@@ -136,27 +136,27 @@ func staleBuild(current *spec.Clusters, e *spec.InfraNodePool, desired *spec.Nod
 
 // settleBuffer abandons the nodepools being added that are neither desired nor part of the
 // InFlight task, or of the tasks it was scheduled in front of, and hands the nodes the buffer
-// builds or built that are neither desired nor held by those tasks over to be destroyed. Nodes of
+// builds or built that are neither desired nor part of those tasks over to be destroyed. Nodes of
 // a nodepool the buffer tears down are not desired, nor are built nodes of a stale build.
 func settleBuffer(buffer map[string]*spec.InfraNodePool, current, desired *spec.Clusters, inFlight *spec.TaskEvent) {
-	held := inFlightNodes(inFlight)
+	inTaskNodes := inFlightNodes(inFlight)
 	for key, e := range buffer {
 		if current.NodePoolsForCluster(e.ClusterId) == nil || !idle(e) {
 			continue
 		}
 		want := desiredNodePool(desired, e)
-		if _, inTask := held[key]; (e.Phase == phaseRegistering || e.Phase == phaseCovered) && want == nil && !inTask {
+		if _, inTask := inTaskNodes[key]; (e.Phase == phaseRegistering || e.Phase == phaseCovered) && want == nil && !inTask {
 			if err := transitionNodePoolPhase(e, abandoned); err != nil {
 				log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
 			}
 		}
-		kept := held[key]
+		kept := inTaskNodes[key]
 		if e.Phase == phaseJoined || e.Phase == phaseRegistering || e.Phase == phaseCovered {
 			kept = slices.Concat(kept, nodepools.NodeNames(want.GetNodes()))
 		}
 		keptBuilt := kept
 		if staleBuild(current, e, want) {
-			keptBuilt = held[key]
+			keptBuilt = inTaskNodes[key]
 		}
 		e.Built = destroyUnlessKept(e, e.Built, keptBuilt)
 		e.Building = destroyUnlessKept(e, e.Building, kept)
@@ -184,9 +184,15 @@ func destroyIf(e *spec.InfraNodePool, nodes []*spec.Node, destroy func(*spec.Nod
 	})
 }
 
-// desiredNodePool returns the desired nodepool of the entry, if it is the nodepool the buffer holds.
+// desiredNodePool returns the desired nodepool of the entry, if the nodes of the entry run on its
+// machines and common infrastructure. A joined nodepool always does, as a rolling update replaces it.
 func desiredNodePool(desired *spec.Clusters, e *spec.InfraNodePool) *spec.NodePool {
-	if np := findNodePool(desired, e.ClusterId, e.Nodepool.Name); np != nil && holdsNodePool(e, np) {
+	np := findNodePool(desired, e.ClusterId, e.Nodepool.Name)
+	if np == nil {
+		return nil
+	}
+	sameMachinesAndCommonInfra := e.Nodepool.EqualInfra(np) && extofu.SameCommonInfra(e.Nodepool, np)
+	if e.Phase == phaseJoined || sameMachinesAndCommonInfra {
 		return np
 	}
 	return nil
@@ -207,9 +213,9 @@ func inFlightNodes(inFlight *spec.TaskEvent) map[string][]string {
 // scheduleInfraTasks schedules for every nodepool of the clusters a task destroying it as a whole
 // once it is being destroyed, left the current state, the buffer keeps none of its nodes and no task
 // holds it, or else destroying its destroyable nodes once they left the current state. Once those
-// are gone, it schedules building its desired nodes that are missing and not held by the buffer,
-// as long as no task of the nodepool is worked on, the buffer neither tears it down nor holds it
-// with other common infrastructure, and its common infrastructure exists. Nodepools whose
+// are gone, it schedules building its desired nodes that are missing and whose names the buffer
+// does not still have to destroy, as long as no task of the nodepool is worked on, it does not
+// wait for the teardown of its old version, and its common infrastructure exists. Nodepools whose
 // infrastructure the InFlight task, or the task waiting for the buffer, changes are skipped, and
 // nothing is scheduled while the InFlight task was scheduled in front of another one. Returns
 // whether any task was scheduled.
@@ -249,7 +255,7 @@ func scheduleInfraTasks(buffer map[string]*spec.InfraNodePool, current, desired 
 		}
 		for _, np := range nodepools.Dynamic(*wanted) {
 			e := buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)]
-			if !idle(e) || heldForTeardown(buffer, clusterID, np) || len(e.GetDestroyable()) > 0 || changed.of(clusterID, np.Name) {
+			if !idle(e) || waitsForTeardown(e, np) || len(e.GetDestroyable()) > 0 || changed.of(clusterID, np.Name) {
 				continue
 			}
 			existing := findNodePool(current, clusterID, np.Name)
@@ -258,10 +264,10 @@ func scheduleInfraTasks(buffer map[string]*spec.InfraNodePool, current, desired 
 			}
 
 			have := nodepools.NodeNames(slices.Concat(existing.GetNodes(), e.GetBuilt()))
-			held := heldNodeNames(buffer, clusterID, np.Name)
+			toDestroy := nodepools.NodeNames(slices.Concat(e.GetLeaving(), e.GetDestroyable()))
 			var missing []*spec.Node
 			for _, n := range np.Nodes {
-				if !slices.Contains(have, n.Name) && !slices.Contains(held, n.Name) {
+				if !slices.Contains(have, n.Name) && !slices.Contains(toDestroy, n.Name) {
 					missing = append(missing, &spec.Node{Name: n.Name, NodeType: n.NodeType, Status: n.Status})
 				}
 			}
@@ -664,16 +670,21 @@ func hasCommonInfra(buffer map[string]*spec.InfraNodePool, current *spec.Cluster
 	return false
 }
 
-// heldForTeardown returns whether the buffer tears the new nodepool of the cluster down, or holds
-// it as it was before its common infrastructure or machines changed, which is torn down before the
-// nodepool is added again.
-func heldForTeardown(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.NodePool) bool {
-	e := buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)]
-	switch e.GetPhase() {
-	case phaseLeaving, phaseDestroying, phaseRemoving:
-		return true
+// waitsForTeardown returns whether the desired nodepool waits for the buffer to tear down its entry,
+// as it is being torn down, or is being added with other machines or common infrastructure.
+func waitsForTeardown(e *spec.InfraNodePool, np *spec.NodePool) bool {
+	if e == nil {
+		return false
 	}
-	return e != nil && !holdsNodePool(e, np)
+
+	beingTornDown := e.Phase == phaseLeaving ||
+		e.Phase == phaseDestroying ||
+		e.Phase == phaseRemoving
+
+	outdated := (e.Phase == phaseRegistering || e.Phase == phaseCovered) &&
+		(!e.Nodepool.EqualInfra(np) || !extofu.SameCommonInfra(e.Nodepool, np))
+
+	return beingTornDown || outdated
 }
 
 // failInfraTask marks the task of the entry as failed, so that it is scheduled again. The nodes a
