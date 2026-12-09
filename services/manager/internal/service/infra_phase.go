@@ -6,22 +6,21 @@ import (
 	"github.com/berops/claudie/proto/pb/spec"
 )
 
-// event is what happens to a nodepool of the warm nodepool buffer, moving it to another phase.
+// event is something that happened to a nodepool of the warm nodepool buffer, changing its phase.
 type event int
 
 const (
-	// wholeDrainScheduled is a task draining the nodepool as a whole being scheduled.
+	// wholeDrainScheduled: an InFlight task removing the whole nodepool from the cluster was scheduled.
 	wholeDrainScheduled event = iota
-	// drainCommitted is the drain of the nodepool as a whole committing.
+	// drainCommitted: the InFlight task removing the whole nodepool from the cluster committed.
 	drainCommitted
-	// added is a task adding the nodepool committing, which created its common infrastructure.
+	// added: the InFlight task creating the common infrastructure of the nodepool committed.
 	added
-	// joined is a task committing that replaces the current state with the nodepool part of it.
+	// joined: a committed InFlight task made the nodepool part of the current state.
 	joined
-	// abandoned is the nodepool being added no longer being desired, nor part of an InFlight task.
+	// abandoned: the nodepool being added is no longer desired, and no InFlight task carries it.
 	abandoned
-	// destroyed is the nodepool being destroyed as a whole, while the common infrastructure only
-	// it used still exists.
+	// destroyed: the buffer destroyed the nodepool, but the common infrastructure only it used still exists.
 	destroyed
 )
 
