@@ -110,6 +110,22 @@ func resolveDynamicNodePoolReferences(from *manifest.Manifest, current, desired 
 	}
 }
 
+// sameProvider reports whether the dynamic nodepools use the same provider. The provider of a dynamic
+// nodepool is immutable, so a nodepool of the current state must not be carried over to a nodepool
+// of the desired state that uses a different one, as that is a new nodepool that replaces the old one.
+func sameProvider(current, desired *spec.NodePool) bool {
+	cp := current.GetDynamicNodePool().GetProvider()
+	dp := desired.GetDynamicNodePool().GetProvider()
+
+	return cp.GetSpecName() == dp.GetSpecName() && cp.GetCloudProviderName() == dp.GetCloudProviderName()
+}
+
+// firstWithSameProvider returns the index of the first nodepool that uses the same provider as the passed
+// in `desired` nodepool, or -1 if there is none.
+func firstWithSameProvider(current []*spec.NodePool, desired *spec.NodePool) int {
+	return slices.IndexFunc(current, func(np *spec.NodePool) bool { return sameProvider(np, desired) })
+}
+
 // same as [resolveK8sNodePoolReferences] but works with loadbalancers.
 func resolveLbNodePoolReferences(
 	used map[string]struct{},
@@ -146,7 +162,7 @@ func resolveLbNodePoolReferences(
 				for i, existing := range currentNodePools {
 					ep := existing.GetDynamicNodePool().GetProvider().GetTemplates()
 					rp := ref.GetDynamicNodePool().GetProvider().GetTemplates()
-					if proto.Equal(ep, rp) {
+					if sameProvider(existing, ref) && proto.Equal(ep, rp) {
 						_, hash := nodepools.MatchNameAndHashWithTemplate(nodepoolType, existing.Name)
 						carryhash, idx = hash, i
 						break
@@ -164,10 +180,14 @@ func resolveLbNodePoolReferences(
 					break
 				}
 
-				// if no matching template reference exists, take whichever is left, if any.
-				_, carryhash = nodepools.MatchNameAndHashWithTemplate(nodepoolType, currentNodePools[0].Name)
+				// if no matching template reference exists, take whichever is left with the same provider, if any.
+				idx = firstWithSameProvider(currentNodePools, ref)
+				if idx < 0 {
+					continue
+				}
+				_, carryhash = nodepools.MatchNameAndHashWithTemplate(nodepoolType, currentNodePools[idx].Name)
 				ref.Name += fmt.Sprintf("-%s", carryhash)
-				currentNodePools = currentNodePools[1:]
+				currentNodePools = slices.Delete(currentNodePools, idx, idx+1)
 			}
 		}
 	}
@@ -250,7 +270,7 @@ func resolveK8sNodePoolReferences(
 		for i, existing := range control {
 			ep := existing.GetDynamicNodePool().GetProvider().GetTemplates()
 			rp := ref.GetDynamicNodePool().GetProvider().GetTemplates()
-			if proto.Equal(ep, rp) {
+			if sameProvider(existing, ref) && proto.Equal(ep, rp) {
 				_, hash := nodepools.MatchNameAndHashWithTemplate(nodepoolType, existing.Name)
 				carryhash, idx = hash, i
 				break
@@ -268,10 +288,14 @@ func resolveK8sNodePoolReferences(
 			break
 		}
 
-		// if no matching template reference exists, take whichever is left, if any.
-		_, carryhash = nodepools.MatchNameAndHashWithTemplate(nodepoolType, control[0].Name)
+		// if no matching template reference exists, take whichever is left with the same provider, if any.
+		idx = firstWithSameProvider(control, ref)
+		if idx < 0 {
+			continue
+		}
+		_, carryhash = nodepools.MatchNameAndHashWithTemplate(nodepoolType, control[idx].Name)
 		ref.Name += fmt.Sprintf("-%s", carryhash)
-		control = control[1:]
+		control = slices.Delete(control, idx, idx+1)
 	}
 
 	for _, ref := range desiredComputeReferences {
@@ -280,7 +304,7 @@ func resolveK8sNodePoolReferences(
 		for i, existing := range compute {
 			ep := existing.GetDynamicNodePool().GetProvider().GetTemplates()
 			rp := ref.GetDynamicNodePool().GetProvider().GetTemplates()
-			if proto.Equal(ep, rp) {
+			if sameProvider(existing, ref) && proto.Equal(ep, rp) {
 				_, hash := nodepools.MatchNameAndHashWithTemplate(nodepoolType, existing.Name)
 				carryhash, idx = hash, i
 				break
@@ -298,9 +322,13 @@ func resolveK8sNodePoolReferences(
 			break
 		}
 
-		_, carryhash = nodepools.MatchNameAndHashWithTemplate(nodepoolType, compute[0].Name)
+		idx = firstWithSameProvider(compute, ref)
+		if idx < 0 {
+			continue
+		}
+		_, carryhash = nodepools.MatchNameAndHashWithTemplate(nodepoolType, compute[idx].Name)
 		ref.Name += fmt.Sprintf("-%s", carryhash)
-		compute = compute[1:]
+		compute = slices.Delete(compute, idx, idx+1)
 	}
 }
 
