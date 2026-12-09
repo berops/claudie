@@ -141,7 +141,7 @@ func staleBuild(current *spec.Clusters, e *spec.InfraNodePool, desired *spec.Nod
 func settleBuffer(buffer map[string]*spec.InfraNodePool, current, desired *spec.Clusters, inFlight *spec.TaskEvent) {
 	held := inFlightNodes(inFlight)
 	for key, e := range buffer {
-		if clusterNodePools(current, e.ClusterId) == nil || !idle(e) {
+		if current.NodePoolsForCluster(e.ClusterId) == nil || !idle(e) {
 			continue
 		}
 		want := desiredNodePool(desired, e)
@@ -231,7 +231,7 @@ func scheduleInfraTasks(buffer map[string]*spec.InfraNodePool, current, desired 
 	inTaskNodes := inFlightNodes(inFlight)
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
 		e := buffer[key]
-		if clusterNodePools(current, e.ClusterId) == nil || !idle(e) || changed.of(e.ClusterId, e.Nodepool.Name) {
+		if current.NodePoolsForCluster(e.ClusterId) == nil || !idle(e) || changed.of(e.ClusterId, e.Nodepool.Name) {
 			continue
 		}
 		switch _, inTask := inTaskNodes[key]; {
@@ -243,7 +243,7 @@ func scheduleInfraTasks(buffer map[string]*spec.InfraNodePool, current, desired 
 	}
 
 	for _, clusterID := range clusterIDs(current) {
-		wanted := clusterNodePools(desired, clusterID)
+		wanted := desired.NodePoolsForCluster(clusterID)
 		if wanted == nil {
 			continue
 		}
@@ -403,7 +403,7 @@ func keptNodes(e *spec.InfraNodePool) []*spec.Node {
 // the buffer keeps, even without any.
 func destroyTask(current *spec.Clusters, e *spec.InfraNodePool, whole bool) *spec.Task {
 	state := proto.Clone(current).(*spec.Clusters)
-	nps := clusterNodePools(state, e.ClusterId)
+	nps := state.NodePoolsForCluster(e.ClusterId)
 
 	var destroyed *spec.NodePool
 	switch {
@@ -431,11 +431,11 @@ func rebaseOnCurrent(task *spec.Task, current *spec.Clusters) error {
 	}
 	state := proto.Clone(current).(*spec.Clusters)
 	for _, clusterID := range clusterIDs(scheduled) {
-		nps := clusterNodePools(state, clusterID)
+		nps := state.NodePoolsForCluster(clusterID)
 		if nps == nil {
 			continue
 		}
-		for _, np := range *clusterNodePools(scheduled, clusterID) {
+		for _, np := range *scheduled.NodePoolsForCluster(clusterID) {
 			if nodepools.FindByName(np.Name, *nps) == nil {
 				*nps = append(*nps, np)
 			}
@@ -599,7 +599,7 @@ func recordBuilt(e *spec.InfraNodePool, task *spec.Task) error {
 	if err != nil {
 		return err
 	}
-	nps := clusterNodePools(state, e.ClusterId)
+	nps := state.NodePoolsForCluster(e.ClusterId)
 	if nps == nil {
 		return fmt.Errorf("the cluster %q of the prepared nodes is not part of the state of the task", e.ClusterId)
 	}
@@ -627,7 +627,7 @@ func recordBuilt(e *spec.InfraNodePool, task *spec.Task) error {
 // of the entry with the passed in key.
 func coveringNodePools(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID, key string) []*spec.NodePool {
 	var nps []*spec.NodePool
-	if own := clusterNodePools(current, clusterID); own != nil {
+	if own := current.NodePoolsForCluster(clusterID); own != nil {
 		nps = nodepools.Dynamic(*own)
 	}
 	for other, e := range buffer {
@@ -642,7 +642,7 @@ func coveringNodePools(buffer map[string]*spec.InfraNodePool, current *spec.Clus
 // needs exists: a nodepool of the current state, a registered nodepool or a nodepool whose
 // nodes exist shares it.
 func hasCommonInfra(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID string, np *spec.NodePool) bool {
-	if own := clusterNodePools(current, clusterID); own != nil && !extofu.NeedsCommonInfra(*own, np) {
+	if own := current.NodePoolsForCluster(clusterID); own != nil && !extofu.NeedsCommonInfra(*own, np) {
 		return true
 	}
 	for _, e := range buffer {
@@ -698,7 +698,7 @@ func idle(e *spec.InfraNodePool) bool {
 // infrastructure is still to be removed, if any.
 func removingNodePool(buffer map[string]*spec.InfraNodePool, current *spec.Clusters) *spec.InfraNodePool {
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
-		if e := buffer[key]; e.Phase == phaseRemoving && clusterNodePools(current, e.ClusterId) != nil {
+		if e := buffer[key]; e.Phase == phaseRemoving && current.NodePoolsForCluster(e.ClusterId) != nil {
 			return e
 		}
 	}

@@ -26,6 +26,23 @@ func (c *ClusterInfo) Id() string {
 	return fmt.Sprintf("%s-%s", c.Name, c.Hash)
 }
 
+// NodePoolsForCluster returns a pointer to the nodepools of the kubernetes cluster or of the
+// loadbalancer with the passed in id, or nil if there is no such cluster.
+func (c *Clusters) NodePoolsForCluster(id string) *[]*NodePool {
+	if c.GetK8S() == nil {
+		return nil
+	}
+	if c.K8S.ClusterInfo.Id() == id {
+		return &c.K8S.ClusterInfo.NodePools
+	}
+	for _, lb := range c.GetLoadBalancers().GetClusters() {
+		if lb.ClusterInfo.Id() == id {
+			return &lb.ClusterInfo.NodePools
+		}
+	}
+	return nil
+}
+
 // HasApiRole checks whether the LB has a role with port 6443.
 func (c *LBcluster) HasApiRole() bool {
 	if c == nil {

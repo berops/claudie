@@ -838,7 +838,7 @@ func nodePoolsNamed(t *testing.T, task *spec.Task, name string) int {
 	}
 	var n int
 	for _, id := range clusterIDs(state) {
-		for _, np := range *clusterNodePools(state, id) {
+		for _, np := range *state.NodePoolsForCluster(id) {
 			if np.Name == name {
 				n++
 			}

@@ -133,7 +133,7 @@ func (r removal) removeFrom(c *spec.Clusters) {
 		lbs.Clusters = slices.DeleteFunc(lbs.Clusters, func(lb *spec.LBcluster) bool { return slices.Contains(r.clusters, lb.ClusterInfo.Id()) })
 	}
 	for _, clusterID := range clusterIDs(c) {
-		nps := clusterNodePools(c, clusterID)
+		nps := c.NodePoolsForCluster(clusterID)
 		*nps = slices.DeleteFunc(*nps, func(np *spec.NodePool) bool { return slices.Contains(r.nodepools[clusterID], np.Name) })
 		for _, np := range *nps {
 			nodepools.DeleteNodes(np, r.nodes[spec.WarmNodePoolBufferKey(clusterID, np.Name)])
@@ -211,7 +211,7 @@ func releaseCommitted(buffer map[string]*spec.InfraNodePool, task *spec.Task, cu
 		}
 
 		if replacedCurrent {
-			nps := clusterNodePools(current, e.ClusterId)
+			nps := current.NodePoolsForCluster(e.ClusterId)
 			if nps == nil {
 				// The cluster no longer exists, along with its infrastructure.
 				delete(buffer, key)
@@ -265,23 +265,8 @@ func done(e *spec.InfraNodePool) bool {
 // findNodePool returns the nodepool of the cluster with the passed in id, or nil if there is no
 // such cluster or nodepool.
 func findNodePool(c *spec.Clusters, clusterID, name string) *spec.NodePool {
-	if nps := clusterNodePools(c, clusterID); nps != nil {
+	if nps := c.NodePoolsForCluster(clusterID); nps != nil {
 		return nodepools.FindByName(name, *nps)
-	}
-	return nil
-}
-
-// clusterNodePools returns a pointer to the nodepools of the kubernetes cluster or of the
-// loadbalancer with the passed in id, or nil if there is no such cluster.
-func clusterNodePools(c *spec.Clusters, clusterID string) *[]*spec.NodePool {
-	if c.GetK8S() == nil {
-		return nil
-	}
-	if c.K8S.ClusterInfo.Id() == clusterID {
-		return &c.K8S.ClusterInfo.NodePools
-	}
-	if i := clusters.IndexLoadbalancerById(clusterID, c.GetLoadBalancers().GetClusters()); i >= 0 {
-		return &c.LoadBalancers.Clusters[i].ClusterInfo.NodePools
 	}
 	return nil
 }
@@ -370,7 +355,7 @@ func withOutsideNodePools(state *spec.Clusters, buffer map[string]*spec.InfraNod
 		if e.Phase == phaseJoined {
 			continue
 		}
-		if nps := clusterNodePools(out, e.ClusterId); nps != nil && nodepools.FindByName(e.Nodepool.Name, *nps) == nil {
+		if nps := out.NodePoolsForCluster(e.ClusterId); nps != nil && nodepools.FindByName(e.Nodepool.Name, *nps) == nil {
 			*nps = append(*nps, nodepools.WithoutNodes(e.Nodepool))
 		}
 	}
@@ -384,7 +369,7 @@ func withOutsideNodePools(state *spec.Clusters, buffer map[string]*spec.InfraNod
 func withoutCarriedNodePools(state, current *spec.Clusters, update *spec.Update) {
 	addedCluster, added := addedNodePool(update)
 	for _, clusterID := range clusterIDs(state) {
-		nps, was := clusterNodePools(state, clusterID), clusterNodePools(current, clusterID)
+		nps, was := state.NodePoolsForCluster(clusterID), current.NodePoolsForCluster(clusterID)
 		if nps == nil || was == nil {
 			continue
 		}

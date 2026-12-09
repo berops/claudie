@@ -64,7 +64,7 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 		// no two clusters (including LB) can share the same name.
 		current := pending.Clusters[cluster].GetCurrent()
 		// Nodepools outside of the current state keep their names and immutable state until joined.
-		existing := withOutsideNodePools(current, pending.Clusters[cluster].GetWarmNodePoolBuffer())
+		currentWithBufferedNodePools := withOutsideNodePools(current, pending.Clusters[cluster].GetWarmNodePoolBuffer())
 
 		// Resolve references to same nodopool types used in both
 		// states, current and desired.
@@ -72,7 +72,7 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 		// This function decides which nodepools of the same type are
 		// going to be kept in the desired state based on the number
 		// of references.
-		resolveDynamicNodePoolReferences(&m, existing, desired)
+		resolveDynamicNodePoolReferences(&m, currentWithBufferedNodePools, desired)
 
 		// Deduplicate, static node names. Contrary to how dynamic node works, static
 		// nodes are identified via the Public endpoint. The name that is assigned to
@@ -93,7 +93,7 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 			// thus once it is assigned it must not changed.
 			//
 			// The transfer may possibly overwrite any existing state in [desired].
-			transferImmutableState(existing, desired)
+			transferImmutableState(currentWithBufferedNodePools, desired)
 
 			// After transferring the current state, for autoscaled nodepools
 			// the `TargetSize` and `Counts` may not reconcile eventually
@@ -112,7 +112,7 @@ func createDesiredState(pending *spec.Config, result *map[string]*spec.Clusters)
 		// individual nodepools at this step, as we need information about the
 		// current state so that we do not generate the same cidr for the same
 		// Provider/Region pair multiple times, avoiding conflicts.
-		if err := generateMissingCIDR(existing, desired); err != nil {
+		if err := generateMissingCIDR(currentWithBufferedNodePools, desired); err != nil {
 			return fmt.Errorf("failed to generate CIDRs for nodepools: %w", err)
 		}
 	}
