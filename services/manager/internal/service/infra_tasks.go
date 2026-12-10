@@ -1,7 +1,6 @@
 package service
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -493,95 +492,6 @@ func buildNodesTask(current *spec.Clusters, clusterID, nodepool string, nodes []
 			Update: update,
 		},
 	}
-}
-
-// completeInfraTask records what the task of the entry built, prepared or destroyed, from its
-// result. Nodes it built are prepared next, and become built once prepared. A nodepool destroyed
-// as a whole is removing while the common infrastructure only it used still exists, or else dropped.
-func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, current *spec.Clusters, result *spec.TaskResult) error {
-	e := buffer[key]
-	// Worked on a copy, so a result that fails to be consumed leaves the task of the entry as it was.
-	task := proto.Clone(e.Task.GetTask()).(*spec.Task)
-	update := task.GetUpdate()
-
-	switch update.GetDelta().(type) {
-	// The VMs are built: the same task goes on to prepare them.
-	case *spec.Update_TfAddK8SNodes, *spec.Update_TfAddLoadBalancerNodes:
-		if built, ok := result.GetResult().(*spec.TaskResult_Update); ok {
-			if err := task.ConsumeUpdateResult(built); err != nil {
-				return err
-			}
-		}
-		if !task.GetUpdate().PreparesSpawnedVMs() {
-			return errors.New("the result of the build carries no built nodes")
-		}
-		e.Task.Task = task
-		e.Task.Status = spec.Workflow_WAIT_FOR_PICKUP
-		return nil
-
-	// The nodes are prepared: they move from Building to Built.
-	case *spec.Update_AddedK8SNodes_, *spec.Update_AddedLoadBalancerNodes_:
-		state, err := task.MutableClusters()
-		if err != nil {
-			return err
-		}
-		nps := state.NodePoolsForCluster(e.ClusterId)
-		if nps == nil {
-			return fmt.Errorf("the cluster %q of the prepared nodes is not part of the state of the task", e.ClusterId)
-		}
-
-		// Nodes built before with another preparation than the one these were prepared with are destroyed.
-		if update.GetAddedK8SNodes() != nil {
-			if !proto.Equal(e.Preparation, e.Task.GetPreparation()) {
-				e.Destroyable = append(e.Destroyable, e.Built...)
-				e.Built = nil
-			}
-			e.Preparation = e.Task.GetPreparation()
-		}
-
-		prepared := nodepools.FindByName(e.Nodepool.Name, *nps)
-		for _, n := range prepared.GetNodes() {
-			if i := slices.IndexFunc(e.Building, func(b *spec.Node) bool { return b.Name == n.Name }); i >= 0 {
-				e.Building = slices.Delete(e.Building, i, i+1)
-				e.Built = append(e.Built, proto.Clone(n).(*spec.Node))
-			}
-		}
-
-	// The nodes, or the whole nodepool, are destroyed.
-	case *spec.Update_DeletedK8SNodes_, *spec.Update_DeletedLoadBalancerNodes_:
-		whole, deleted := update.DeletedNodes()
-		if !whole {
-			e.Destroyable = slices.DeleteFunc(e.Destroyable, func(n *spec.Node) bool { return slices.Contains(deleted, n.Name) })
-			break
-		}
-
-		// The common infrastructure stays while another nodepool of the cluster uses it, including
-		// those whose common infrastructure is still being created.
-		var covering []*spec.NodePool
-		if own := current.NodePoolsForCluster(e.ClusterId); own != nil {
-			covering = nodepools.Dynamic(*own)
-		}
-		for other, o := range buffer {
-			if other != key && o.ClusterId == e.ClusterId && o.Phase != phaseJoined && o.Phase != phaseRemoving {
-				covering = append(covering, o.Nodepool)
-			}
-		}
-		if !extofu.NeedsCommonInfra(covering, e.Nodepool) {
-			delete(buffer, key)
-			return nil
-		}
-		if err := transitionNodePoolPhase(e, nodePoolDestroyed); err != nil {
-			return err
-		}
-		e.Destroyable = nil
-	}
-
-	// The task is done.
-	e.Task = nil
-	if e.NothingLeftToTrack() {
-		delete(buffer, key)
-	}
-	return nil
 }
 
 // hasCommonInfra returns whether the common infrastructure the dynamic nodepool of the cluster

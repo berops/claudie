@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/berops/claudie/api/manifest"
+	"github.com/berops/claudie/internal/extemplates/extofu"
 	"github.com/berops/claudie/internal/loggerutils"
 	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
@@ -16,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
+	"google.golang.org/protobuf/proto"
 )
 
 const PreviouslyCachedWorkflowResults = 3
@@ -254,6 +256,104 @@ func processInfraTask(
 		stores.wakePending()
 	}
 	return true
+}
+
+// completeInfraTask updates the entry with the successful result of its task: built VMs go on to be
+// prepared, prepared nodes become built, and destroyed nodes are dropped from the entry.
+func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, current *spec.Clusters, result *spec.TaskResult) error {
+	e := buffer[key]
+	// Worked on a copy, so a result that fails to be consumed leaves the task of the entry as it was.
+	task := proto.Clone(e.Task.GetTask()).(*spec.Task)
+	update := task.GetUpdate()
+
+	switch update.GetDelta().(type) {
+	// The VMs are built: the same task goes on to prepare them.
+	case *spec.Update_TfAddK8SNodes, *spec.Update_TfAddLoadBalancerNodes:
+		if built, ok := result.GetResult().(*spec.TaskResult_Update); ok {
+			if err := task.ConsumeUpdateResult(built); err != nil {
+				return err
+			}
+		}
+		if !task.GetUpdate().PreparesSpawnedVMs() {
+			return errors.New("the result of the build carries no built nodes")
+		}
+		e.Task.Task = task
+		e.Task.Status = spec.Workflow_WAIT_FOR_PICKUP
+		return nil
+
+	// The nodes are prepared: they move from Building to Built.
+	case *spec.Update_AddedK8SNodes_, *spec.Update_AddedLoadBalancerNodes_:
+		state, err := task.MutableClusters()
+		if err != nil {
+			return err
+		}
+		nps := state.NodePoolsForCluster(e.ClusterId)
+		if nps == nil {
+			return fmt.Errorf("the cluster %q of the prepared nodes is not part of the state of the task", e.ClusterId)
+		}
+
+		// Nodes built before with another preparation than the one these were prepared with are destroyed.
+		if update.GetAddedK8SNodes() != nil {
+			preparationChanged := !proto.Equal(e.Preparation, e.Task.GetPreparation())
+			if preparationChanged {
+				e.Destroyable = append(e.Destroyable, e.Built...)
+				e.Built = nil
+			}
+			e.Preparation = e.Task.GetPreparation()
+		}
+
+		prepared := nodepools.FindByName(e.Nodepool.Name, *nps)
+		for _, n := range prepared.GetNodes() {
+			if i := slices.IndexFunc(e.Building, func(b *spec.Node) bool { return b.Name == n.Name }); i >= 0 {
+				e.Building = slices.Delete(e.Building, i, i+1)
+				e.Built = append(e.Built, proto.Clone(n).(*spec.Node))
+			}
+		}
+
+	// The nodes, or the whole nodepool, are destroyed.
+	case *spec.Update_DeletedK8SNodes_, *spec.Update_DeletedLoadBalancerNodes_:
+		destroysWholeNodePool, destroyedNodes := update.DeletedNodes()
+		if !destroysWholeNodePool {
+			e.Destroyable = slices.DeleteFunc(e.Destroyable, func(n *spec.Node) bool { return slices.Contains(destroyedNodes, n.Name) })
+			break
+		}
+
+		// The common infrastructure stays while another nodepool of the cluster uses it, including
+		// those whose common infrastructure is still being created.
+		var covering []*spec.NodePool
+		if own := current.NodePoolsForCluster(e.ClusterId); own != nil {
+			covering = nodepools.Dynamic(*own)
+		}
+		for other, o := range buffer {
+			if other == key || o.ClusterId != e.ClusterId {
+				continue
+			}
+			switch o.Phase {
+			// A joined nodepool is counted from the current state already, and a removing one has no VMs left.
+			case phaseJoined, phaseRemoving:
+				continue
+			}
+			covering = append(covering, o.Nodepool)
+		}
+
+		commonInfraUsedByOthers := !extofu.NeedsCommonInfra(covering, e.Nodepool)
+		// Then only the entry goes; otherwise it is removing until its common infrastructure is removed too.
+		if commonInfraUsedByOthers {
+			delete(buffer, key)
+			return nil
+		}
+		if err := transitionNodePoolPhase(e, nodePoolDestroyed); err != nil {
+			return err
+		}
+		e.Destroyable = nil
+	}
+
+	// The task is done.
+	e.Task = nil
+	if e.NothingLeftToTrack() {
+		delete(buffer, key)
+	}
+	return nil
 }
 
 // resultOfStage returns whether the work carries the result of the stage the task of the buffer is at.
