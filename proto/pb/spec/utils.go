@@ -27,6 +27,15 @@ func (c *ClusterInfo) Id() string {
 	return fmt.Sprintf("%s-%s", c.Name, c.Hash)
 }
 
+// ClusterIDs returns the ids of the kubernetes cluster and of its loadbalancers.
+func (c *Clusters) ClusterIDs() []string {
+	ids := []string{c.GetK8S().GetClusterInfo().Id()}
+	for _, lb := range c.GetLoadBalancers().GetClusters() {
+		ids = append(ids, lb.ClusterInfo.Id())
+	}
+	return ids
+}
+
 // NodePoolsForCluster returns a pointer to the nodepools of the kubernetes cluster or of the
 // loadbalancer with the passed in id, or nil if there is no such cluster.
 func (c *Clusters) NodePoolsForCluster(id string) *[]*NodePool {

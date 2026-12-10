@@ -1,7 +1,6 @@
 package service
 
 import (
-	"iter"
 	"maps"
 	"slices"
 
@@ -131,7 +130,7 @@ func (r removal) removeFrom(c *spec.Clusters) {
 	if lbs := c.GetLoadBalancers(); lbs != nil {
 		lbs.Clusters = slices.DeleteFunc(lbs.Clusters, func(lb *spec.LBcluster) bool { return slices.Contains(r.clusters, lb.ClusterInfo.Id()) })
 	}
-	for _, clusterID := range clusterIDs(c) {
+	for _, clusterID := range c.ClusterIDs() {
 		nps := c.NodePoolsForCluster(clusterID)
 		*nps = slices.DeleteFunc(*nps, func(np *spec.NodePool) bool { return slices.Contains(r.nodepools[clusterID], np.Name) })
 		for _, np := range *nps {
@@ -283,7 +282,7 @@ func bufferedNodes(buffer map[string]*spec.InfraNodePool, task *spec.Task) map[s
 			continue
 		}
 		np := nodepools.WithoutNodes(e.Nodepool)
-		np.Nodes = nodes
+		nodepools.AppendDynamicNodes(np, nodes)
 		if out[e.ClusterId] == nil {
 			out[e.ClusterId] = new(spec.Update_BufferedNodes)
 		}
@@ -320,7 +319,7 @@ func withBufferedNodePools(state *spec.Clusters, buffer map[string]*spec.InfraNo
 // does not add, whether or not the buffer still holds them.
 func withoutCarriedNodePools(state, current *spec.Clusters, update *spec.Update) {
 	addedCluster, added := addedNodePool(update)
-	for _, clusterID := range clusterIDs(state) {
+	for _, clusterID := range state.ClusterIDs() {
 		nps, was := state.NodePoolsForCluster(clusterID), current.NodePoolsForCluster(clusterID)
 		if nps == nil || was == nil {
 			continue
@@ -329,48 +328,6 @@ func withoutCarriedNodePools(state, current *spec.Clusters, update *spec.Update)
 			carried := np.GetDynamicNodePool() != nil && len(np.Nodes) == 0 && nodepools.FindByName(np.Name, *was) == nil
 			return carried && (clusterID != addedCluster || np.Name != added)
 		})
-	}
-}
-
-// taskNodePools returns the nodepools the InFlight task, and the tasks it was scheduled in front
-// of, render: those of their state, including the nodepools outside of the current state they
-// carry, and those their delta holds. Their buffered nodepools are taken from the buffer when
-// each stage is published.
-func taskNodePools(inFlight *spec.TaskEvent) []*spec.NodePool {
-	var out []*spec.NodePool
-	for _, np := range taskNodePoolsByCluster(inFlight) {
-		out = append(out, np)
-	}
-	return out
-}
-
-// taskNodePoolsByCluster yields the nodepools the InFlight task, and the tasks it was scheduled
-// in front of, hold in their state or carry in their delta, with the id of their cluster.
-func taskNodePoolsByCluster(inFlight *spec.TaskEvent) iter.Seq2[string, *spec.NodePool] {
-	return func(yield func(string, *spec.NodePool) bool) {
-		visit := func(clusterID string, np *spec.NodePool) bool { return np == nil || yield(clusterID, np) }
-		for te := inFlight; te != nil; te = te.LowerPriority {
-			update := te.GetTask().GetUpdate()
-			k8sID := update.GetState().GetK8S().GetClusterInfo().Id()
-			for _, np := range update.GetState().GetK8S().GetClusterInfo().GetNodePools() {
-				if !visit(k8sID, np) {
-					return
-				}
-			}
-			for _, lb := range update.GetState().GetLoadBalancers() {
-				for _, np := range lb.GetClusterInfo().GetNodePools() {
-					if !visit(lb.GetClusterInfo().Id(), np) {
-						return
-					}
-				}
-			}
-			if !visit(k8sID, update.GetTfAddK8SNodes().GetNew().GetNodepool()) ||
-				!visit(k8sID, update.GetDeletedK8SNodes().GetWhole().GetNodepool()) ||
-				!visit(update.GetTfAddLoadBalancerNodes().GetHandle(), update.GetTfAddLoadBalancerNodes().GetNew().GetNodepool()) ||
-				!visit(update.GetDeletedLoadBalancerNodes().GetHandle(), update.GetDeletedLoadBalancerNodes().GetWhole().GetNodepool()) {
-				return
-			}
-		}
 	}
 }
 

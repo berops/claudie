@@ -258,7 +258,9 @@ Failed to extract state from failed 'InFlight' state: %v
 					break event_switch
 				}
 				updatedCredentials = updateCredentials(inFlight, desiredState)
-				updatedCredentials = rotateCredentials(desiredState, taskNodePools(state.InFlight)...) || updatedCredentials
+				for _, nps := range state.InFlight.NodePoolsOfUpdateTasks() {
+					updatedCredentials = rotateCredentials(desiredState, nps...) || updatedCredentials
+				}
 			}
 			updatedCredentials = updateCredentials(current, desiredState) || updatedCredentials
 			updatedCredentials = rotateCredentials(desiredState, bufferNodePools(state.WarmNodePoolBuffer)...) || updatedCredentials
@@ -284,7 +286,7 @@ Failed to extract state from failed 'InFlight' state: %v
 
 			// The common infrastructure of a nodepool the buffer destroyed is removed before
 			// anything else, as long as it exists only it is rendered with its provider.
-			if removing := removingNodePool(state.WarmNodePoolBuffer, current); lastTask == nil && removing != nil {
+			if removing := current.RemovingNodePool(state.WarmNodePoolBuffer); lastTask == nil && removing != nil {
 				logger.Info().Msgf("Scheduling removal of the common infrastructure of destroyed nodepool %q", removing.Nodepool.Name)
 				state.InFlight = ScheduleRemoveCommonInfra(current, state.WarmNodePoolBuffer, removing)
 				clusterResult[cluster] = Reschedule
@@ -545,7 +547,7 @@ Failed to extract state from failed 'InFlight' state: %v
 		// A task changing the infrastructure of nodepools the buffer still works on waits
 		// for the buffer, which starts nothing more the task would wait for.
 		var waiting *spec.TaskEvent
-		if state.InFlight != previousInFlight && waitsForBuffer(state.WarmNodePoolBuffer, state.InFlight) {
+		if state.InFlight != previousInFlight && state.InFlight.WaitsForBuffer(state.WarmNodePoolBuffer) {
 			logger.Info().Msgf("Task %q waits for the buffer to finish working on its nodepools", state.InFlight.Description)
 			waiting, state.InFlight = state.InFlight, previousInFlight
 			clusterResult[cluster] = NotReady
@@ -560,7 +562,7 @@ Failed to extract state from failed 'InFlight' state: %v
 		held := clusterResult[cluster] != Reschedule && state.InFlight != nil && state.InFlight == previousInFlight
 		if isUpdate && !held {
 			discardUnwanted(state.WarmNodePoolBuffer, current, desiredState, state.InFlight)
-			if scheduleInfraTasks(state.WarmNodePoolBuffer, current, desiredState, state.InFlight, waiting) {
+			if ScheduleBufferTasks(state.WarmNodePoolBuffer, current, desiredState, state.InFlight, waiting) {
 				logger.Info().Msg("Scheduled tasks building or destroying the infrastructure of nodepools")
 				clusterResult[cluster] = Reschedule
 			}

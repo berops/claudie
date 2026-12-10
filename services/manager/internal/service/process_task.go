@@ -207,16 +207,23 @@ func processInfraTask(
 	}
 
 	// The result may arrive before the task was moved to in progress.
-	key, ok := infraTaskOf(buffer, work.TaskID)
-	if !ok || buffer[key].Task.Status == spec.Workflow_ERROR || !resultOfStage(buffer[key].Task.Task, work) {
+	var key string
+	for k, e := range buffer {
+		if e.GetTask().GetId() == work.TaskID {
+			key = k
+			break
+		}
+	}
+	e := buffer[key]
+	if e == nil || e.Task.Status == spec.Workflow_ERROR || !resultOfStage(e.Task.Task, work) {
 		logger.Warn().Msg("Received task for cluster does not match, ignoring.")
 		return true
 	}
 
 	if err := work.Result.Error; err != nil {
 		logger.Warn().Msgf("Infra task %q failed: %s", work.TaskID, err.Description)
-		PopulateTaskErrorCounters(buffer[key].Task.Task, &cluster.Counters)
-		failInfraTask(buffer, key, err.Description)
+		PopulateTaskErrorCounters(e.Task.Task, &cluster.Counters)
+		e.Fail(err.Description)
 	} else {
 		current, err := store.ConvertToGRPCClusters(cluster.Current)
 		if err != nil {
@@ -226,7 +233,7 @@ func processInfraTask(
 		logger.Info().Msgf("Infra task %q finished", work.TaskID)
 		if err := completeInfraTask(buffer, key, current, work.Result); err != nil {
 			logger.Err(err).Msgf("Failed to consume the result of infra task %q", work.TaskID)
-			failInfraTask(buffer, key, err.Error())
+			e.Fail(err.Error())
 		}
 	}
 

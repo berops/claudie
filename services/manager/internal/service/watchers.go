@@ -398,7 +398,7 @@ func (s *Service) publishInfraTasks(ctx context.Context, inputManifestName, clus
 		// Preparing the built nodes keeps the state holding them.
 		stage := infraTaskStage(t.Task)
 		if stage == infraStageVMs {
-			if err := rebaseOnCurrent(t.Task, current); err != nil {
+			if err := t.Task.RebaseOn(current); err != nil {
 				logger.Err(err).Msgf("Failed to rebase infra task %q on the current state", t.Id)
 				continue
 			}

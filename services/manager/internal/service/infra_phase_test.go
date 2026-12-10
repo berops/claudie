@@ -41,7 +41,7 @@ func TestDrainedNodePoolWithoutNodesIsDestroyedAsAWhole(t *testing.T) {
 	id := drained.K8S.ClusterInfo.Id()
 	buffer := drainedWholeNodePool(draining, drained, "auto")
 
-	scheduleInfraTasks(buffer, drained, drained, nil, nil)
+	ScheduleBufferTasks(buffer, drained, drained, nil, nil)
 	if !destroysWhole(buffer, id, "auto") {
 		t.Fatalf("drained nodepool auto without nodes destroyed as a whole = false, want true")
 	}
