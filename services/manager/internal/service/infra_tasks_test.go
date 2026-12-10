@@ -208,8 +208,8 @@ func TestCompleteInfraTaskRecordsTheNodesBuiltOncePrepared(t *testing.T) {
 	if got := buffer[key].GetTask(); got != nil {
 		t.Fatalf("task of nodepool work after the preparation = %v, want none", got)
 	}
-	if staleBuild(current, buffer[key], desired.K8S.ClusterInfo.NodePools[0]) {
-		t.Fatalf("build of nodepool work is stale right after its preparation, want it joinable")
+	if preparationOutdated(current, buffer[key], desired.K8S.ClusterInfo.NodePools[0]) {
+		t.Fatalf("preparation of nodepool work is outdated right after it, want it joinable")
 	}
 }
 
@@ -234,8 +234,8 @@ func TestBuildPreparedDifferentlyDestroysTheNodesBuiltBefore(t *testing.T) {
 	if got, want := destroyableWorkNodes(buffer, id), []string{"work-2"}; !slices.Equal(got, want) {
 		t.Fatalf("destroyable nodes of nodepool work built before the upgrade = %v, want %v", got, want)
 	}
-	if staleBuild(upgraded, buffer[key], withWork3.K8S.ClusterInfo.NodePools[0]) {
-		t.Fatalf("build of node work-3 for the upgraded cluster is stale, want it joinable")
+	if preparationOutdated(upgraded, buffer[key], withWork3.K8S.ClusterInfo.NodePools[0]) {
+		t.Fatalf("preparation of node work-3 for the upgraded cluster is outdated, want it joinable")
 	}
 }
 
@@ -259,7 +259,7 @@ func TestFailedPreparationDestroysItsNodes(t *testing.T) {
 	}
 }
 
-func TestBuiltNodesPreparedForAnotherVersionAreStale(t *testing.T) {
+func TestBuiltNodesPreparedForAnotherVersionAreOutdated(t *testing.T) {
 	current := withPublicState(bufferState(withCount(bufferNodePool("work", "work-1"))))
 	desired := bufferState(withCount(bufferNodePool("work", "work-1", "work-2")))
 	id := current.K8S.ClusterInfo.Id()
@@ -270,27 +270,27 @@ func TestBuiltNodesPreparedForAnotherVersionAreStale(t *testing.T) {
 
 	upgraded := proto.Clone(current).(*spec.Clusters)
 	upgraded.K8S.Kubernetes = "v1.35.0"
-	settleBuffer(buffer, upgraded, desired, nil)
+	discardUnwanted(buffer, upgraded, desired, nil)
 	if got, want := destroyableWorkNodes(buffer, id), []string{"work-2"}; !slices.Equal(got, want) {
 		t.Fatalf("destroyable nodes of nodepool work prepared before the upgrade = %v, want %v", got, want)
 	}
 }
 
-func TestStaleBuiltNodesAnInFlightTaskJoinsAreKept(t *testing.T) {
+func TestOutdatedBuiltNodesAnInFlightTaskJoinsAreKept(t *testing.T) {
 	current := bufferState(withCount(bufferNodePool("work", "work-1")))
 	id := current.K8S.ClusterInfo.Id()
 	buffer := map[string]*spec.InfraNodePool{spec.WarmNodePoolBufferKey(id, "work"): {
 		ClusterId:   id,
 		Nodepool:    nodepools.WithoutNodes(current.K8S.ClusterInfo.NodePools[0]),
 		Built:       []*spec.Node{{Name: "work-2"}},
-		Preparation: &spec.Preparation{KubernetesVersion: "stale"},
+		Preparation: &spec.Preparation{KubernetesVersion: "outdated"},
 	}}
 	joining := bufferState(withCount(bufferNodePool("work", "work-1", "work-2")))
 	join := &spec.TaskEvent{Task: stateUpdateTask(joining, func(*spec.Update) {})}
 
-	settleBuffer(buffer, current, joining, join)
+	discardUnwanted(buffer, current, joining, join)
 	if got, want := builtWorkNodes(buffer, id), []string{"work-2"}; !slices.Equal(got, want) {
-		t.Fatalf("stale built nodes of nodepool work the InFlight task joins = %v, want %v", got, want)
+		t.Fatalf("outdated built nodes of nodepool work the InFlight task joins = %v, want %v", got, want)
 	}
 }
 
@@ -387,7 +387,7 @@ func TestScheduleInfraTasksDestroysNodesOnceTheyLeftTheCurrentState(t *testing.T
 	}
 }
 
-func TestSettleBufferDestroysBuiltNodesNoLongerDesired(t *testing.T) {
+func TestDiscardUnwantedDestroysBuiltNodesNoLongerDesired(t *testing.T) {
 	current := bufferState(withCount(bufferNodePool("work", "work-1")))
 	id := current.K8S.ClusterInfo.Id()
 	key := spec.WarmNodePoolBufferKey(id, "work")
@@ -397,7 +397,7 @@ func TestSettleBufferDestroysBuiltNodesNoLongerDesired(t *testing.T) {
 		Built:     []*spec.Node{{Name: "work-2"}},
 	}}
 
-	settleBuffer(buffer, current, current, nil)
+	discardUnwanted(buffer, current, current, nil)
 	if got, want := destroyableWorkNodes(buffer, id), []string{"work-2"}; !slices.Equal(got, want) {
 		t.Fatalf("destroyable nodes of nodepool work = %v, want %v", got, want)
 	}
@@ -406,7 +406,7 @@ func TestSettleBufferDestroysBuiltNodesNoLongerDesired(t *testing.T) {
 	}
 }
 
-func TestSettleBufferKeepsBuiltNodesAnInFlightTaskJoins(t *testing.T) {
+func TestDiscardUnwantedKeepsBuiltNodesAnInFlightTaskJoins(t *testing.T) {
 	current := bufferState(withCount(bufferNodePool("work", "work-1")))
 	id := current.K8S.ClusterInfo.Id()
 	buffer := map[string]*spec.InfraNodePool{spec.WarmNodePoolBufferKey(id, "work"): {
@@ -417,7 +417,7 @@ func TestSettleBufferKeepsBuiltNodesAnInFlightTaskJoins(t *testing.T) {
 	joining := bufferState(withCount(bufferNodePool("work", "work-1", "work-2")))
 	join := &spec.TaskEvent{Task: stateUpdateTask(joining, func(*spec.Update) {})}
 
-	settleBuffer(buffer, current, current, join)
+	discardUnwanted(buffer, current, current, join)
 	if got, want := builtWorkNodes(buffer, id), []string{"work-2"}; !slices.Equal(got, want) {
 		t.Fatalf("built nodes of nodepool work the InFlight task joins = %v, want %v", got, want)
 	}
@@ -431,7 +431,7 @@ func TestAbandonedNodePoolInANewRegionIsRemovedOnceDestroyed(t *testing.T) {
 			key := spec.WarmNodePoolBufferKey(id, farNodePool)
 			buffer := map[string]*spec.InfraNodePool{key: outsideEntry(id, inNewRegion(bufferNodePool(farNodePool)), phase)}
 
-			settleBuffer(buffer, current, current, nil)
+			discardUnwanted(buffer, current, current, nil)
 			if got, want := buffer[key].GetPhase(), phaseDestroying; got != want {
 				t.Fatalf("phase of abandoned nodepool far = %v, want %v", got, want)
 			}
@@ -472,7 +472,7 @@ func TestScheduleInfraTasksDestroysCoveredNodePoolsWhoseInfrastructureChanged(t 
 			desired := proto.Clone(current).(*spec.Clusters)
 			desired.K8S.ClusterInfo.NodePools = append(desired.K8S.ClusterInfo.NodePools, proto.Clone(tt.desired).(*spec.NodePool))
 
-			settleBuffer(buffer, current, desired, nil)
+			discardUnwanted(buffer, current, desired, nil)
 			scheduleInfraTasks(buffer, current, desired, nil, nil)
 			if got := destroysWhole(buffer, id, farNodePool); got != tt.want {
 				t.Fatalf("covered nodepool far destroyed as a whole = %v, want %v", got, tt.want)
@@ -549,7 +549,7 @@ func TestScheduleJoinsInNodePoolsJoinsOnlyBuiltNodes(t *testing.T) {
 	}
 }
 
-func TestScheduleJoinsInNodePoolsSkipsStaleBuilds(t *testing.T) {
+func TestScheduleJoinsInNodePoolsSkipsOutdatedPreparations(t *testing.T) {
 	current := bufferState(withCount(bufferNodePool("work", "work-1")))
 	desired := bufferState(withCount(bufferNodePool("work", "work-1", "work-2")))
 	desired.K8S.ClusterInfo.NodePools[0].Nodes[1].Public = builtPublic
@@ -558,12 +558,12 @@ func TestScheduleJoinsInNodePoolsSkipsStaleBuilds(t *testing.T) {
 		ClusterId:   id,
 		Nodepool:    nodepools.WithoutNodes(current.K8S.ClusterInfo.NodePools[0]),
 		Built:       []*spec.Node{{Name: "work-2", Public: builtPublic}},
-		Preparation: &spec.Preparation{KubernetesVersion: "stale"},
+		Preparation: &spec.Preparation{KubernetesVersion: "outdated"},
 	}}
 	diff := NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{"work": {"work-2"}}}
 
 	if join := ScheduleJoinsInNodePools(current, desired, &diff, buffer, K8sNodeAdditionOptions{Built: true}); join != nil {
-		t.Fatalf("join of stale built nodes = %q, want none", join.Description)
+		t.Fatalf("join of outdated built nodes = %q, want none", join.Description)
 	}
 }
 
@@ -755,7 +755,7 @@ func TestNodesBuiltIntoANodePoolAwaitingARollingUpdateAreBuiltWithItsCurrentTemp
 	scheduleInfraTasks(buffer, current, desired, nil, nil)
 	e := buffer[key]
 	e.Built, e.Building, e.Task, e.Preparation = e.Building, nil, nil, preparationToJoin(current, desired.K8S.ClusterInfo.NodePools[0])
-	settleBuffer(buffer, current, desired, nil)
+	discardUnwanted(buffer, current, desired, nil)
 	scheduleInfraTasks(buffer, current, desired, nil, nil)
 
 	if got, want := builtWorkNodes(buffer, id), []string{"work-2"}; !slices.Equal(got, want) {

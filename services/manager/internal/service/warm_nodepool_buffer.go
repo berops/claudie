@@ -37,7 +37,7 @@ func leave(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.Nod
 	}
 	e := bufferEntry(buffer, clusterID, np, phaseJoined)
 	if whole {
-		if err := transitionNodePoolPhase(e, wholeDrainScheduled); err != nil {
+		if err := transitionNodePoolPhase(e, nodePoolDrainScheduled); err != nil {
 			log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
 		}
 	}
@@ -199,9 +199,15 @@ func releaseCommitted(buffer map[string]*spec.InfraNodePool, task *spec.Task, cu
 			delete(buffer, key)
 			continue
 		case removed.drains[e.ClusterId]:
-			e.Leaving = destroyIf(e, e.Leaving, func(n *spec.Node) bool { return whole || removed.removes(e.ClusterId, name, n.Name) })
+			e.Leaving = slices.DeleteFunc(e.Leaving, func(n *spec.Node) bool {
+				if !whole && !removed.removes(e.ClusterId, name, n.Name) {
+					return false
+				}
+				e.Destroyable = append(e.Destroyable, n)
+				return true
+			})
 			if whole {
-				if err := transitionNodePoolPhase(e, drainCommitted); err != nil {
+				if err := transitionNodePoolPhase(e, nodePoolDrainCommitted); err != nil {
 					log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
 				}
 			}
@@ -217,7 +223,7 @@ func releaseCommitted(buffer map[string]*spec.InfraNodePool, task *spec.Task, cu
 				continue
 			}
 			if np := nodepools.FindByName(name, *nps); np != nil {
-				if err := transitionNodePoolPhase(e, joined); err != nil {
+				if err := transitionNodePoolPhase(e, nodePoolJoined); err != nil {
 					log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
 				}
 				joinedNodes := nodepools.NodeNames(np.Nodes)
@@ -228,12 +234,12 @@ func releaseCommitted(buffer map[string]*spec.InfraNodePool, task *spec.Task, cu
 			}
 		}
 		if e.Phase != phaseJoined && e.ClusterId == registeredCluster && name == registeredNodePool {
-			if err := transitionNodePoolPhase(e, added); err != nil {
+			if err := transitionNodePoolPhase(e, nodePoolInfraAdded); err != nil {
 				log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
 			}
 		}
 
-		if done(e) {
+		if e.NothingLeftToTrack() {
 			delete(buffer, key)
 		}
 	}
@@ -254,20 +260,6 @@ func addedNodePool(update *spec.Update) (clusterID, nodepool string) {
 		return join.GetHandle(), join.GetNodePool()
 	}
 	return "", ""
-}
-
-// done returns whether the buffer no longer tracks any infrastructure of the entry.
-func done(e *spec.InfraNodePool) bool {
-	return e.Phase == phaseJoined && e.Task == nil && len(slices.Concat(e.Leaving, e.Destroyable, e.Building, e.Built)) == 0
-}
-
-// findNodePool returns the nodepool of the cluster with the passed in id, or nil if there is no
-// such cluster or nodepool.
-func findNodePool(c *spec.Clusters, clusterID, name string) *spec.NodePool {
-	if nps := c.NodePoolsForCluster(clusterID); nps != nil {
-		return nodepools.FindByName(name, *nps)
-	}
-	return nil
 }
 
 // bufferedNodes returns, keyed by cluster id, the nodes outside of the current state, leaving

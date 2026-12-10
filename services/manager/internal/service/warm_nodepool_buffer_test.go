@@ -353,7 +353,7 @@ func TestScheduleInfraTasksDestroysAbandonedNodePoolsNoTaskCarries(t *testing.T)
 		t.Run(tt.name, func(t *testing.T) {
 			buffer := make(map[string]*spec.InfraNodePool)
 			recordInFlight(buffer, add)
-			settleBuffer(buffer, current, tt.desired, tt.inFlight)
+			discardUnwanted(buffer, current, tt.desired, tt.inFlight)
 			scheduleInfraTasks(buffer, current, tt.desired, tt.inFlight, nil)
 			if got := destroysWhole(buffer, id, "far"); got != tt.want {
 				t.Fatalf("nodepool far destroyed as a whole = %v, want %v", got, tt.want)

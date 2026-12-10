@@ -101,7 +101,7 @@ func ScheduleJoinsInNodePools(
 
 	for _, np := range names {
 		src := nodepools.FindByName(np, desiredNodePools)
-		if staleBuild(current, buffer[spec.WarmNodePoolBufferKey(k8sID, np)], src) {
+		if preparationOutdated(current, buffer[spec.WarmNodePoolBufferKey(k8sID, np)], src) {
 			continue
 		}
 		built, isNew, joins := joinableNodes(buffer, current, k8sID, np, src, diff)

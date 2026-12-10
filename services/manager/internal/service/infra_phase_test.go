@@ -9,17 +9,17 @@ import (
 func TestTransitionNodePoolPhaseFollowsTheLifecycle(t *testing.T) {
 	tests := []struct {
 		from    spec.InfraNodePool_Phase
-		ev      event
+		ev      nodePoolEvent
 		want    spec.InfraNodePool_Phase
 		wantErr bool
 	}{
-		{phaseJoined, wholeDrainScheduled, phaseLeaving, false},
-		{phaseLeaving, drainCommitted, phaseDestroying, false},
-		{phaseRegistering, added, phaseCovered, false},
-		{phaseCovered, abandoned, phaseDestroying, false},
-		{phaseDestroying, destroyed, phaseRemoving, false},
-		{phaseRemoving, added, phaseRemoving, true},
-		{phaseJoined, abandoned, phaseJoined, true},
+		{phaseJoined, nodePoolDrainScheduled, phaseLeaving, false},
+		{phaseLeaving, nodePoolDrainCommitted, phaseDestroying, false},
+		{phaseRegistering, nodePoolInfraAdded, phaseCovered, false},
+		{phaseCovered, nodePoolAbandoned, phaseDestroying, false},
+		{phaseDestroying, nodePoolDestroyed, phaseRemoving, false},
+		{phaseRemoving, nodePoolInfraAdded, phaseRemoving, true},
+		{phaseJoined, nodePoolAbandoned, phaseJoined, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.from.String()+" on "+tt.ev.String(), func(t *testing.T) {
