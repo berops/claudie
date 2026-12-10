@@ -101,7 +101,7 @@ func resolveDynamicNodePoolReferences(from *manifest.Manifest, current, desired 
 		// generate a new unique hash.
 		for _, np := range references {
 			h := hash.Create(hash.Length)
-			for _, ok := used[h]; ok; {
+			for _, ok := used[h]; ok; _, ok = used[h] {
 				h = hash.Create(hash.Length)
 			}
 			used[h] = struct{}{}
