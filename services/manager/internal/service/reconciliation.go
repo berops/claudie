@@ -284,15 +284,6 @@ Failed to extract state from failed 'InFlight' state: %v
 			// Could be nil or could be a Task that failed.
 			lastTask := state.InFlight
 
-			// The common infrastructure of a nodepool the buffer destroyed is removed before
-			// anything else, as long as it exists only it is rendered with its provider.
-			if removing := current.RemovingNodePool(state.WarmNodePoolBuffer); lastTask == nil && removing != nil {
-				logger.Info().Msgf("Scheduling removal of the common infrastructure of destroyed nodepool %q", removing.Nodepool.Name)
-				state.InFlight = ScheduleRemoveCommonInfra(current, state.WarmNodePoolBuffer, removing)
-				clusterResult[cluster] = Reschedule
-				break event_switch
-			}
-
 			current := current
 			localDesired := desiredState
 			if lastTask != nil {
@@ -794,6 +785,12 @@ func handleUpdate(
 	// NOTE:
 	// The follwing are executed in specific order, changing the order may/will
 	// affect the outcome of building/reconciling the cluster including lbs.
+
+	// The common infrastructure of a nodepool the buffer destroyed goes first, as every other
+	// task has to carry it until it is removed.
+	if removing := current.RemovingNodePool(buffer); !rollingBack && removing != nil {
+		return ScheduleRemoveCommonInfra(current, buffer, removing)
+	}
 
 	if next := PreKubernetesDiff(lbr); next != nil {
 		return next
