@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -422,20 +423,38 @@ func ScheduleJoinsInLoadBalancerNodePools(
 	opts LoadBalancerNodePoolsOptions,
 ) *spec.TaskEvent {
 	desiredNodePools := desired.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools
-	names := addedNodePoolNames(diff)
+	// Nodepools the diff adds come first, then those it adds nodes to, each sorted.
+	names := slices.Concat(slices.Sorted(maps.Keys(diff.Added)), slices.Sorted(maps.Keys(diff.PartiallyAdded)))
 
-	for _, np := range names {
-		built, isNew, joins := joinableNodes(buffer, current, cid.Id, np, nodepools.FindByName(np, desiredNodePools), diff)
-		if !joins {
+	// Join the first nodepool with something ready to join.
+	for _, name := range names {
+		nodepool := nodepools.FindByName(name, desiredNodePools)
+		_, isNew := diff.Added[name]
+
+		built := builtNodes(name, nodepool, diff)
+		// A new nodepool without nodes joins empty once its common infrastructure exists.
+		joinsEmpty := isNew && joinsWithoutNodes(buffer, current, cid.Id, nodepool)
+		if len(built) == 0 && !joinsEmpty {
 			continue
 		}
+
+		// Only the built nodes join: a new nodepool joins holding only them, and its other
+		// nodes join once they are built.
 		joining := proto.Clone(desired).(*spec.Clusters)
-		sub := joinDiff(joining.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools, np, built, isNew)
-		return ScheduleAdditionLoadBalancerNodePools(current, joining, cid, did, &sub, opts)
+		var joinBuilt NodePoolsDiffResult
+		if isNew {
+			joiningNodePool := nodepools.FindByName(name, joining.LoadBalancers.Clusters[did.Index].ClusterInfo.NodePools)
+			nodepools.KeepNodes(joiningNodePool, built)
+			joinBuilt.Added = NodePoolsViewType{name: built}
+		} else {
+			joinBuilt.PartiallyAdded = NodePoolsViewType{name: built}
+		}
+		return ScheduleAdditionLoadBalancerNodePools(current, joining, cid, did, &joinBuilt, opts)
 	}
 
-	if src := nodePoolToRegister(buffer, current, cid.Id, names, desiredNodePools, diff); src != nil {
-		return ScheduleRegisterLoadBalancerNodePool(current, cid.Id, src)
+	// Nothing is ready: build the common infrastructure of a new nodepool, so the buffer can build its nodes.
+	if nodepool := firstDynamicNodePoolMissingCommonInfra(buffer, current, cid.Id, names, desiredNodePools, diff); nodepool != nil {
+		return ScheduleRegisterLoadBalancerNodePool(current, cid.Id, nodepool)
 	}
 	return nil
 }
@@ -661,6 +680,8 @@ func ScheduleAdditionLoadBalancerNodePools(
 			return task(description)
 		}
 
+		// Only a rolling update spawns the VMs of a new nodepool in this task; its new templates may need
+		// common infrastructure no nodepool has yet, which is then built before its VMs.
 		if extofu.NeedsCommonInfra(current.LoadBalancers.Clusters[cid.Index].ClusterInfo.NodePools, toAdd) {
 			terraform.SubPasses = []*spec.StageTerraformer_SubPass{
 				{

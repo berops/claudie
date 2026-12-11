@@ -84,90 +84,98 @@ func ScheduleJoinsInNodePools(
 	opts K8sNodeAdditionOptions,
 ) *spec.TaskEvent {
 	desiredNodePools := desired.K8S.ClusterInfo.NodePools
-	names := addedNodePoolNames(diff)
-	slices.SortStableFunc(names, func(a, b string) int {
-		ca, cb := nodepools.FindByName(a, desiredNodePools).GetIsControl(), nodepools.FindByName(b, desiredNodePools).GetIsControl()
-		switch {
-		case ca == cb:
-			return 0
-		case ca:
-			return -1
-		default:
-			return 1
-		}
-	})
-
 	k8sID := current.K8S.ClusterInfo.Id()
 
-	for _, np := range names {
-		src := nodepools.FindByName(np, desiredNodePools)
-		if preparationOutdated(current, buffer[spec.WarmNodePoolBufferKey(k8sID, np)], src) {
+	// Control nodepools first; in each group, added nodepools before those the diff adds nodes to.
+	var control, workers []string
+	for _, name := range slices.Concat(slices.Sorted(maps.Keys(diff.Added)), slices.Sorted(maps.Keys(diff.PartiallyAdded))) {
+		if nodepools.FindByName(name, desiredNodePools).GetIsControl() {
+			control = append(control, name)
+		} else {
+			workers = append(workers, name)
+		}
+	}
+	names := slices.Concat(control, workers)
+
+	// Join the first nodepool with something ready to join.
+	for _, name := range names {
+		nodepool := nodepools.FindByName(name, desiredNodePools)
+		_, isNew := diff.Added[name]
+
+		// Spare nodes prepared for an older version are discarded first, not joined.
+		if preparationOutdated(current, buffer[spec.WarmNodePoolBufferKey(k8sID, name)], nodepool) {
 			continue
 		}
-		built, isNew, joins := joinableNodes(buffer, current, k8sID, np, src, diff)
-		if !joins {
+		built := builtNodes(name, nodepool, diff)
+		// A new nodepool without nodes joins empty once its common infrastructure exists.
+		joinsEmpty := isNew && joinsWithoutNodes(buffer, current, k8sID, nodepool)
+		if len(built) == 0 && !joinsEmpty {
 			continue
 		}
+
+		// Only the built nodes join: a new nodepool joins holding only them, and its other
+		// nodes join once they are built.
 		joining := proto.Clone(desired).(*spec.Clusters)
-		sub := joinDiff(joining.K8S.ClusterInfo.NodePools, np, built, isNew)
-		return ScheduleAdditionsInNodePools(current, joining, &sub, opts)
+		var joinBuilt NodePoolsDiffResult
+		if isNew {
+			joiningNodePool := nodepools.FindByName(name, joining.K8S.ClusterInfo.NodePools)
+			nodepools.KeepNodes(joiningNodePool, built)
+			joinBuilt.Added = NodePoolsViewType{name: built}
+		} else {
+			joinBuilt.PartiallyAdded = NodePoolsViewType{name: built}
+		}
+		return ScheduleAdditionsInNodePools(current, joining, &joinBuilt, opts)
 	}
 
-	if src := nodePoolToRegister(buffer, current, k8sID, names, desiredNodePools, diff); src != nil {
-		return ScheduleRegisterNodePool(current, src)
+	// Nothing is ready: build the common infrastructure of a new nodepool, so the buffer can build its nodes.
+	if nodepool := firstDynamicNodePoolMissingCommonInfra(buffer, current, k8sID, names, desiredNodePools, diff); nodepool != nil {
+		return ScheduleRegisterNodePool(current, nodepool)
 	}
 	return nil
 }
 
-// addedNodePoolNames returns the names of the nodepools the diff adds nodes to, those it adds
-// first, each sorted.
-func addedNodePoolNames(diff *NodePoolsDiffResult) []string {
-	return append(slices.Sorted(maps.Keys(diff.Added)), slices.Sorted(maps.Keys(diff.PartiallyAdded))...)
-}
-
-// joinableNodes returns the added nodes of the nodepool the buffer built, whether the diff adds
-// the nodepool, and whether anything joins: built nodes, or the added nodepool without nodes
-// whose common infrastructure exists.
-func joinableNodes(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID, np string, src *spec.NodePool, diff *NodePoolsDiffResult) (built []string, isNew, joins bool) {
-	added, isNew := diff.Added[np]
+// builtNodes returns the added nodes of the nodepool the buffer already built, as they have their IPs.
+func builtNodes(name string, nodepool *spec.NodePool, diff *NodePoolsDiffResult) []string {
+	added, isNew := diff.Added[name]
 	if !isNew {
-		added = diff.PartiallyAdded[np]
+		added = diff.PartiallyAdded[name]
 	}
-	var withPublicIP []*spec.Node
-	for _, n := range src.GetNodes() {
-		if n.Public != "" {
-			withPublicIP = append(withPublicIP, n)
+	var built []string
+	for _, n := range nodepool.GetNodes() {
+		if n.Public != "" && slices.Contains(added, n.Name) {
+			built = append(built, n.Name)
 		}
 	}
-	built = slices.DeleteFunc(nodepools.NodeNames(withPublicIP), func(name string) bool { return !slices.Contains(added, name) })
-	e := buffer[spec.WarmNodePoolBufferKey(clusterID, np)]
-	empty := isNew && len(src.GetNodes()) == 0 && hasCommonInfra(buffer, current, clusterID, src) && !waitsForTeardown(e, src)
-	return built, isNew, len(built) > 0 || empty
+	return built
 }
 
-// joinDiff returns the diff joining the built nodes of the nodepool, which, if the nodepool is
-// added, are the only nodes kept in the nodepool of the joining nodepools.
-func joinDiff(joining []*spec.NodePool, np string, built []string, isNew bool) NodePoolsDiffResult {
-	if !isNew {
-		return NodePoolsDiffResult{PartiallyAdded: NodePoolsViewType{np: built}}
-	}
-	nodepools.KeepNodes(nodepools.FindByName(np, joining), built)
-	return NodePoolsDiffResult{Added: NodePoolsViewType{np: built}}
+// joinsWithoutNodes returns whether the new nodepool has no nodes and can join right away,
+// as its common infrastructure exists.
+func joinsWithoutNodes(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID string, nodepool *spec.NodePool) bool {
+	e := buffer[spec.WarmNodePoolBufferKey(clusterID, nodepool.Name)]
+	withoutNodes := len(nodepool.GetNodes()) == 0
+	commonInfraReady := hasCommonInfra(buffer, current, clusterID, nodepool) && !waitsForTeardown(e, nodepool)
+	return withoutNodes && commonInfraReady
 }
 
-// nodePoolToRegister returns the first added dynamic nodepool of the names whose common
-// infrastructure neither exists nor waits for a teardown.
-func nodePoolToRegister(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID string, names []string, desired []*spec.NodePool, diff *NodePoolsDiffResult) *spec.NodePool {
-	for _, np := range names {
-		src := nodepools.FindByName(np, desired)
-		if _, isNew := diff.Added[np]; !isNew || src.GetDynamicNodePool() == nil {
+// firstDynamicNodePoolMissingCommonInfra returns the first new dynamic nodepool whose common infrastructure has
+// to be built, because none exists yet and no old entry of the nodepool is still being torn down.
+func firstDynamicNodePoolMissingCommonInfra(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, clusterID string, names []string, desired []*spec.NodePool, diff *NodePoolsDiffResult) *spec.NodePool {
+	for _, name := range names {
+		nodepool := nodepools.FindByName(name, desired)
+		_, isNew := diff.Added[name]
+		isDynamic := nodepool.GetDynamicNodePool() != nil
+		if !isNew || !isDynamic {
 			continue
 		}
-		e := buffer[spec.WarmNodePoolBufferKey(clusterID, np)]
-		if hasCommonInfra(buffer, current, clusterID, src) || waitsForTeardown(e, src) {
+
+		e := buffer[spec.WarmNodePoolBufferKey(clusterID, name)]
+		alreadyBuilt := hasCommonInfra(buffer, current, clusterID, nodepool)
+		oldEntryInTheWay := waitsForTeardown(e, nodepool)
+		if alreadyBuilt || oldEntryInTheWay {
 			continue
 		}
-		return src
+		return nodepool
 	}
 	return nil
 }
@@ -183,30 +191,47 @@ func ScheduleRegisterNodePool(current *spec.Clusters, np *spec.NodePool) *spec.T
 		Id:        uuid.New().String(),
 		Timestamp: timestamppb.New(time.Now().UTC()),
 		Event:     spec.Event_UPDATE,
-		Task: &spec.Task{Do: &spec.Task_Update{Update: &spec.Update{
-			State: &spec.Update_State{K8S: inFlight.K8S, LoadBalancers: inFlight.LoadBalancers.Clusters},
-			Delta: &spec.Update_TfAddK8SNodes{TfAddK8SNodes: &spec.Update_TerraformerAddK8SNodes{
-				Kind: &spec.Update_TerraformerAddK8SNodes_New_{New: &spec.Update_TerraformerAddK8SNodes_New{Nodepool: registered}},
-			}},
-		}}},
-		Description: fmt.Sprintf("Building common infrastructure for nodepool %s", np.Name),
-		Pipeline: []*spec.Stage{{
-			StageKind: &spec.Stage_Terraformer{
-				Terraformer: &spec.StageTerraformer{
-					Description: &spec.StageDescription{
-						About:      "Reconciling infrastructure for kubernetes cluster",
-						ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+		Task: &spec.Task{
+			Do: &spec.Task_Update{
+				Update: &spec.Update{
+					State: &spec.Update_State{
+						K8S:           inFlight.K8S,
+						LoadBalancers: inFlight.LoadBalancers.Clusters,
 					},
-					SubPasses: []*spec.StageTerraformer_SubPass{{
-						Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
-						Description: &spec.StageDescription{
-							About:      "Reconciling common infrastructure for the new nodepool",
-							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+					Delta: &spec.Update_TfAddK8SNodes{
+						TfAddK8SNodes: &spec.Update_TerraformerAddK8SNodes{
+							Kind: &spec.Update_TerraformerAddK8SNodes_New_{
+								New: &spec.Update_TerraformerAddK8SNodes_New{
+									Nodepool: registered,
+								},
+							},
 						},
-					}},
+					},
 				},
 			},
-		}},
+		},
+		Description: fmt.Sprintf("Building common infrastructure for nodepool %s", np.Name),
+		Pipeline: []*spec.Stage{
+			{
+				StageKind: &spec.Stage_Terraformer{
+					Terraformer: &spec.StageTerraformer{
+						Description: &spec.StageDescription{
+							About:      "Reconciling infrastructure for kubernetes cluster",
+							ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+						},
+						SubPasses: []*spec.StageTerraformer_SubPass{
+							{
+								Kind: spec.StageTerraformer_UPDATE_COMMON_INFRA,
+								Description: &spec.StageDescription{
+									About:      "Reconciling common infrastructure for the new nodepool",
+									ErrorLevel: spec.ErrorLevel_ERROR_FATAL,
+								},
+							},
+						},
+					},
+				},
+			},
+		},
 	}
 }
 
@@ -906,6 +931,8 @@ func ScheduleAdditionsInNodePools(
 		}
 		toAdd = proto.Clone(toAdd).(*spec.NodePool)
 
+		// Only a rolling update spawns the VMs of a new nodepool in this task; its new templates may need
+		// common infrastructure no nodepool has yet, which is then built before its VMs.
 		if terraformerStage != nil && extofu.NeedsCommonInfra(current.K8S.ClusterInfo.NodePools, toAdd) {
 			terraformerStage.GetTerraformer().SubPasses = []*spec.StageTerraformer_SubPass{
 				{
