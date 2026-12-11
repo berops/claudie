@@ -98,6 +98,9 @@ func (s *Service) MarkNodeForDeletion(ctx context.Context, request *pb.MarkNodeF
 		)
 	}
 
+	// The cluster-autoscaler can send the same node more than once.
+	alreadyMarked := node.Status == spec.NodeStatus_MarkedForDeletion
+
 	// Update node.
 	// For static nodepools the target size is simply the
 	// number of nodes and does not change here.
@@ -108,7 +111,7 @@ func (s *Service) MarkNodeForDeletion(ctx context.Context, request *pb.MarkNodeF
 		currentTargetSize = int64(dyn.Count)
 
 		if dyn.AutoscalerConfig != nil {
-			if request.ShouldDecrementDesiredCapacity != nil && *request.ShouldDecrementDesiredCapacity {
+			if !alreadyMarked && request.ShouldDecrementDesiredCapacity != nil && *request.ShouldDecrementDesiredCapacity {
 				newTargetSize := dyn.AutoscalerConfig.TargetSize - 1
 				if newTargetSize < dyn.AutoscalerConfig.Min {
 					return nil, status.Errorf(
@@ -124,6 +127,9 @@ func (s *Service) MarkNodeForDeletion(ctx context.Context, request *pb.MarkNodeF
 			// For autoscaled nodepools its the TargetSize.
 			currentTargetSize = int64(dyn.AutoscalerConfig.TargetSize)
 		}
+	}
+	if alreadyMarked {
+		return &pb.MarkNodeForDeletionResponse{TargetSize: currentTargetSize}, nil
 	}
 	node.Status = spec.NodeStatus_MarkedForDeletion
 
