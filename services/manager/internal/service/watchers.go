@@ -64,12 +64,14 @@ func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
 				continue clusters
 			}
 
-			if s.publishNodePoolBufferTasks(ctx, scheduled.Name, cluster, current, buffer) {
+			saveBuffer := func() error {
 				if state.WarmNodePoolBuffer, err = store.ConvertFromGRPCWarmNodePoolBuffer(buffer); err != nil {
-					logger.Err(err).Msgf("Failed to marshal the warm nodepool buffer of cluster %q", cluster)
-					continue clusters
+					return err
 				}
-				if err := s.store.UpdateConfig(ctx, scheduled); err != nil {
+				return s.store.UpdateConfig(ctx, scheduled)
+			}
+			if s.publishNodePoolBufferTasks(ctx, scheduled.Name, cluster, current, buffer, saveBuffer) {
+				if err := saveBuffer(); err != nil {
 					logger.Err(err).Msgf("Failed to move published nodepool buffer tasks of cluster %q to InProgress", cluster)
 				}
 				break clusters
@@ -385,29 +387,53 @@ func hasNodePoolBufferTaskIn(buffer map[string]*spec.InfraNodePool, status spec.
 
 // publishNodePoolBufferTasks publishes the tasks of the buffer waiting to be picked up, on the current
 // state, and moves them to in progress. Returns whether any task was moved.
-func (s *Service) publishNodePoolBufferTasks(ctx context.Context, inputManifestName, cluster string, current *spec.Clusters, buffer map[string]*spec.InfraNodePool) bool {
+func (s *Service) publishNodePoolBufferTasks(ctx context.Context, inputManifestName, cluster string, current *spec.Clusters, buffer map[string]*spec.InfraNodePool, saveBuffer func() error) bool {
 	logger := loggerutils.WithProjectAndCluster(inputManifestName, cluster)
 
-	var moved bool
+	var waiting []string
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
+		if buffer[key].GetTask().GetStatus() == spec.Workflow_WAIT_FOR_PICKUP {
+			waiting = append(waiting, key)
+		}
+	}
+
+	// Builds are rebased and their preparation decided, then saved before they are published, so a
+	// result consumed before the publish is saved matches what its worker received.
+	notRebased := make(map[string]bool)
+	var rebased bool
+	for _, key := range waiting {
 		t := buffer[key].GetTask()
-		if t.GetStatus() != spec.Workflow_WAIT_FOR_PICKUP {
+		if nodePoolBufferTaskStage(t.Task) != infraStageVMs {
 			continue
 		}
-
+		before := proto.Clone(t)
 		// Preparing the built nodes keeps the state holding them.
-		stage := nodePoolBufferTaskStage(t.Task)
-		if stage == infraStageVMs {
-			if err := t.Task.RebaseOn(current); err != nil {
-				logger.Err(err).Msgf("Failed to rebase nodepool buffer task %q on the current state", t.Id)
-				continue
-			}
-			// Decided now, as what the cluster joins nodes with may change before they are prepared.
-			if update := t.Task.GetUpdate(); update.GetTfAddK8SNodes() != nil {
-				built := nodepools.FindByName(buffer[key].GetNodepool().GetName(), update.GetState().GetK8S().GetClusterInfo().GetNodePools())
-				t.Preparation = preparationToJoin(current, built)
-			}
+		if err := t.Task.RebaseOn(current); err != nil {
+			logger.Err(err).Msgf("Failed to rebase nodepool buffer task %q on the current state", t.Id)
+			notRebased[key] = true
+			continue
 		}
+		// Decided now, as what the cluster joins nodes with may change before they are prepared.
+		if update := t.Task.GetUpdate(); update.GetTfAddK8SNodes() != nil {
+			built := nodepools.FindByName(buffer[key].GetNodepool().GetName(), update.GetState().GetK8S().GetClusterInfo().GetNodePools())
+			t.Preparation = preparationToJoin(current, built)
+		}
+		rebased = rebased || !proto.Equal(before, t)
+	}
+	if rebased {
+		if err := saveBuffer(); err != nil {
+			logger.Err(err).Msg("Failed to save the rebased nodepool buffer tasks, publishing them next round")
+			return false
+		}
+	}
+
+	var moved bool
+	for _, key := range waiting {
+		if notRebased[key] {
+			continue
+		}
+		t := buffer[key].GetTask()
+		stage := nodePoolBufferTaskStage(t.Task)
 		task, err := proto.Marshal(t.Task)
 		if err != nil {
 			logger.Err(err).Msgf("Failed to marshal nodepool buffer task %q", t.Id)
