@@ -263,7 +263,7 @@ Failed to extract state from failed 'InFlight' state: %v
 				}
 			}
 			updatedCredentials = updateCredentials(current, desiredState) || updatedCredentials
-			updatedCredentials = rotateCredentials(desiredState, bufferNodePools(state.WarmNodePoolBuffer)...) || updatedCredentials
+			updatedCredentials = rotateCredentials(desiredState, nodepools.FromBuffer(state.WarmNodePoolBuffer)...) || updatedCredentials
 
 			if updatedCredentials {
 				clusterResult[cluster] = NotReady
@@ -535,31 +535,33 @@ Failed to extract state from failed 'InFlight' state: %v
 			state.WarmNodePoolBuffer = make(map[string]*spec.InfraNodePool)
 		}
 
-		// A task changing the infrastructure of nodepools the buffer still works on waits
-		// for the buffer, which starts nothing more the task would wait for.
-		var waiting *spec.TaskEvent
-		if state.InFlight != previousInFlight && state.InFlight.WaitsForBuffer(state.WarmNodePoolBuffer) {
+		buffer := state.WarmNodePoolBuffer
+
+		// 1. A newly scheduled task changing nodepools the buffer still works on is held back until the
+		//    buffer is done with them; meanwhile the buffer starts nothing new on them.
+		newlyScheduled := state.InFlight != previousInFlight
+		var heldForBuffer *spec.TaskEvent
+		if newlyScheduled && state.InFlight.WaitsForBuffer(buffer) {
 			logger.Info().Msgf("Task %q waits for the buffer to finish working on its nodepools", state.InFlight.Description)
-			waiting, state.InFlight = state.InFlight, previousInFlight
+			heldForBuffer, state.InFlight = state.InFlight, previousInFlight
 			clusterResult[cluster] = NotReady
 		}
 
-		// What the InFlight task works on outside of the current state is recorded
-		// from the moment it is scheduled.
-		recordInFlight(state.WarmNodePoolBuffer, state.InFlight)
+		// 2. The nodes and nodepools the InFlight task works on outside of the current state are tracked from now on.
+		markInFlightChanges(buffer, state.InFlight)
 
-		// The buffer builds desired nodes and destroys drained ones next to the InFlight
-		// task, unless the InFlight task is a failed one that was not scheduled again.
-		held := clusterResult[cluster] != Reschedule && state.InFlight != nil && state.InFlight == previousInFlight
-		if isUpdate && !held {
-			discardUnwanted(state.WarmNodePoolBuffer, current, desiredState, state.InFlight)
-			if ScheduleNodePoolBufferTasks(state.WarmNodePoolBuffer, current, desiredState, state.InFlight, waiting) {
+		// 3. The buffer builds and destroys next to the InFlight task, but not next to a failed task kept as it is.
+		keptFailedTask := state.InFlight != nil && state.InFlight == previousInFlight && clusterResult[cluster] != Reschedule
+		if isUpdate && !keptFailedTask {
+			discardUnwanted(buffer, current, desiredState, state.InFlight)
+			if ScheduleNodePoolBufferTasks(buffer, current, desiredState, state.InFlight, heldForBuffer) {
 				logger.Info().Msg("Scheduled tasks building or destroying the infrastructure of nodepools")
 				clusterResult[cluster] = Reschedule
 			}
 		}
-		// A task of the buffer that moved to its next stage is published even next to a held task.
-		publishesInfra = publishesInfra || hasInfraTaskIn(state.WarmNodePoolBuffer, spec.Workflow_WAIT_FOR_PICKUP)
+
+		// 4. Buffer tasks waiting to be picked up get published, even next to a kept failed task.
+		publishesInfra = publishesInfra || hasNodePoolBufferTaskIn(buffer, spec.Workflow_WAIT_FOR_PICKUP)
 
 		switch clusterResult[cluster] {
 		case Reschedule, NoReschedule:

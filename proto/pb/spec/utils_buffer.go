@@ -221,3 +221,20 @@ func (update *Update) ChangedRolesOf() string {
 		return ""
 	}
 }
+
+// AddedNodePool returns the cluster and the name of the nodepool the update adds, if any.
+func (update *Update) AddedNodePool() (clusterID, nodepool string) {
+	if np := update.GetTfAddK8SNodes().GetNew().GetNodepool(); np != nil {
+		return update.GetState().GetK8S().GetClusterInfo().Id(), np.Name
+	}
+	if add := update.GetTfAddLoadBalancerNodes(); add.GetNew() != nil {
+		return add.Handle, add.GetNew().GetNodepool().GetName()
+	}
+	if join := update.GetAddedK8SNodes(); join.GetNewNodePool() {
+		return update.GetState().GetK8S().GetClusterInfo().Id(), join.GetNodepool()
+	}
+	if join := update.GetAddedLoadBalancerNodes(); join.GetNewNodePool() {
+		return join.GetHandle(), join.GetNodePool()
+	}
+	return "", ""
+}

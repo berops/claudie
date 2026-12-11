@@ -430,6 +430,15 @@ func WithBuffered(nodepools, buffered []*spec.NodePool) []*spec.NodePool {
 	return out
 }
 
+// FromBuffer returns the nodepools of the entries of the warm nodepool buffer.
+func FromBuffer(buffer map[string]*spec.InfraNodePool) []*spec.NodePool {
+	out := make([]*spec.NodePool, 0, len(buffer))
+	for _, e := range buffer {
+		out = append(out, e.Nodepool)
+	}
+	return out
+}
+
 // Static returns every static nodepool.
 func Static(nodepools []*spec.NodePool) []*spec.NodePool {
 	static := make([]*spec.NodePool, 0, len(nodepools))

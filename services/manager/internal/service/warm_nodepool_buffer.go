@@ -17,33 +17,39 @@ import (
 // leaving the cluster. Every reader takes that infrastructure from the buffer, whatever order
 // the tasks working on it commit in.
 
-// bufferEntry returns the entry of the nodepool of the cluster, created in the passed in phase if
-// the buffer has none.
-func bufferEntry(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.NodePool, phase spec.InfraNodePool_Phase) *spec.InfraNodePool {
-	key := spec.WarmNodePoolBufferKey(clusterID, np.Name)
-	e, ok := buffer[key]
-	if !ok {
-		e = &spec.InfraNodePool{ClusterId: clusterID, Nodepool: nodepools.WithoutNodes(np), Phase: phase}
-		buffer[key] = e
-	}
-	return e
-}
-
-// leave records the passed in nodes of the nodepool as leaving the cluster.
-func leave(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.NodePool, nodes []*spec.Node, whole bool) {
+// markNodesLeaving records the passed in nodes of the nodepool as leaving the cluster.
+func markNodesLeaving(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.NodePool, nodes []*spec.Node, wholeNodePool bool) {
 	if np.GetDynamicNodePool() == nil {
 		return
 	}
-	e := bufferEntry(buffer, clusterID, np, phaseJoined)
-	if whole {
+
+	var (
+		key               = spec.WarmNodePoolBufferKey(clusterID, np.Name)
+		e, alreadyTracked = buffer[key]
+	)
+
+	// A nodepool already in the cluster gets an entry once its nodes start leaving, to hold them until they are destroyed.
+	if !alreadyTracked {
+		e = &spec.InfraNodePool{
+			ClusterId: clusterID,
+			Nodepool:  nodepools.WithoutNodes(np),
+			Phase:     phaseJoined,
+		}
+		buffer[key] = e
+	}
+
+	if wholeNodePool {
 		if err := transitionNodePoolPhase(e, nodePoolDrainScheduled); err != nil {
 			log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
 		}
 	}
+
 	leaving := nodepools.NodeNames(nodes)
 	isLeaving := func(n *spec.Node) bool { return slices.Contains(leaving, n.Name) }
+
 	e.Building = slices.DeleteFunc(e.Building, isLeaving)
 	e.Built = slices.DeleteFunc(e.Built, isLeaving)
+
 	for _, n := range nodes {
 		if !slices.ContainsFunc(e.Leaving, func(l *spec.Node) bool { return l.Name == n.Name }) {
 			e.Leaving = append(e.Leaving, proto.Clone(n).(*spec.Node))
@@ -51,17 +57,10 @@ func leave(buffer map[string]*spec.InfraNodePool, clusterID string, np *spec.Nod
 	}
 }
 
-func loadBalancerNodePools(state *spec.Update_State, handle string) []*spec.NodePool {
-	if i := clusters.IndexLoadbalancerById(handle, state.GetLoadBalancers()); i >= 0 {
-		return state.LoadBalancers[i].ClusterInfo.NodePools
-	}
-	return nil
-}
-
-// recordInFlight records in the buffer what the InFlight task, and the tasks it was scheduled
+// markInFlightChanges records in the nodepool buffer what the InFlight task, and the tasks it was scheduled
 // in front of, work on outside of the current state: the nodepools they add, and the nodes they
 // remove, from the moment they are scheduled.
-func recordInFlight(buffer map[string]*spec.InfraNodePool, inFlight *spec.TaskEvent) {
+func markInFlightChanges(buffer map[string]*spec.InfraNodePool, inFlight *spec.TaskEvent) {
 	for te := inFlight; te != nil; te = te.LowerPriority {
 		update := te.GetTask().GetUpdate()
 		state := update.GetState()
@@ -69,35 +68,64 @@ func recordInFlight(buffer map[string]*spec.InfraNodePool, inFlight *spec.TaskEv
 
 		switch delta := update.GetDelta().(type) {
 		case *spec.Update_TfAddK8SNodes:
-			if np := delta.TfAddK8SNodes.GetNew().GetNodepool(); np.GetDynamicNodePool() != nil {
-				bufferEntry(buffer, k8sID, np, phaseRegistering)
+			var (
+				added      = delta.TfAddK8SNodes.GetNew().GetNodepool()
+				key        = spec.WarmNodePoolBufferKey(k8sID, added.GetName())
+				_, tracked = buffer[key]
+				isDynamic  = added.GetDynamicNodePool() != nil
+			)
+
+			// A new dynamic nodepool is tracked as registering until the task commits it.
+			if isDynamic && !tracked {
+				buffer[key] = &spec.InfraNodePool{
+					ClusterId: k8sID,
+					Nodepool:  nodepools.WithoutNodes(added),
+					Phase:     phaseRegistering,
+				}
 			}
 		case *spec.Update_TfAddLoadBalancerNodes:
-			if np := delta.TfAddLoadBalancerNodes.GetNew().GetNodepool(); np.GetDynamicNodePool() != nil {
-				bufferEntry(buffer, delta.TfAddLoadBalancerNodes.Handle, np, phaseRegistering)
+			var (
+				handle     = delta.TfAddLoadBalancerNodes.Handle
+				added      = delta.TfAddLoadBalancerNodes.GetNew().GetNodepool()
+				key        = spec.WarmNodePoolBufferKey(handle, added.GetName())
+				_, tracked = buffer[key]
+				isDynamic  = added.GetDynamicNodePool() != nil
+			)
+
+			// A new dynamic nodepool is tracked as registering until the task commits it.
+			if isDynamic && !tracked {
+				buffer[key] = &spec.InfraNodePool{
+					ClusterId: handle,
+					Nodepool:  nodepools.WithoutNodes(added),
+					Phase:     phaseRegistering,
+				}
 			}
 		case *spec.Update_KDeleteNodes:
 			del := delta.KDeleteNodes
 			if np := nodepools.FindByName(del.Nodepool, state.GetK8S().GetClusterInfo().GetNodePools()); np != nil {
 				if del.WithNodePool {
-					leave(buffer, k8sID, np, np.Nodes, true)
+					markNodesLeaving(buffer, k8sID, np, np.Nodes, true)
 				} else {
-					leave(buffer, k8sID, np, nodepools.CloneTargetNodes(np, del.Nodes), false)
+					markNodesLeaving(buffer, k8sID, np, nodepools.CloneTargetNodes(np, del.Nodes), false)
 				}
 			}
 		case *spec.Update_DeletedK8SNodes_:
 			del := delta.DeletedK8SNodes
 			if whole := del.GetWhole().GetNodepool(); whole != nil {
-				leave(buffer, k8sID, whole, whole.Nodes, true)
+				markNodesLeaving(buffer, k8sID, whole, whole.Nodes, true)
 			} else if np := nodepools.FindByName(del.GetPartial().GetNodepool(), state.GetK8S().GetClusterInfo().GetNodePools()); np != nil {
-				leave(buffer, k8sID, np, del.GetPartial().GetNodes(), false)
+				markNodesLeaving(buffer, k8sID, np, del.GetPartial().GetNodes(), false)
 			}
 		case *spec.Update_DeletedLoadBalancerNodes_:
 			del := delta.DeletedLoadBalancerNodes
 			if whole := del.GetWhole().GetNodepool(); whole != nil {
-				leave(buffer, del.Handle, whole, whole.Nodes, true)
-			} else if np := nodepools.FindByName(del.GetPartial().GetNodepool(), loadBalancerNodePools(state, del.Handle)); np != nil {
-				leave(buffer, del.Handle, np, del.GetPartial().GetNodes(), false)
+				markNodesLeaving(buffer, del.Handle, whole, whole.Nodes, true)
+			} else if lbIndex := clusters.IndexLoadbalancerById(del.Handle, state.GetLoadBalancers()); lbIndex >= 0 {
+				partial := del.GetPartial()
+				lbNodePools := state.LoadBalancers[lbIndex].ClusterInfo.NodePools
+				if np := nodepools.FindByName(partial.GetNodepool(), lbNodePools); np != nil {
+					markNodesLeaving(buffer, del.Handle, np, partial.GetNodes(), false)
+				}
 			}
 		}
 	}
@@ -105,16 +133,19 @@ func recordInFlight(buffer map[string]*spec.InfraNodePool, inFlight *spec.TaskEv
 
 // removal is what a task removes: whole clusters, whole nodepools and nodes, keyed by cluster id.
 type removal struct {
+	// all is set by a Delete task, which removes the cluster and all its load balancers.
 	all       bool
 	clusters  []string
 	nodepools map[string][]string
 	nodes     map[string][]string // keyed by buffer key.
 
-	// drains holds the clusters whose removed nodes the task only drains, leaving the
-	// destruction of their infrastructure to the buffer.
-	drains map[string]bool
+	// leavesVMsToBuffer holds the clusters whose removed nodes the task only takes out of use;
+	// their VMs are destroyed by the buffer after the task commits.
+	leavesVMsToBuffer map[string]bool
 }
 
+// removes reports whether the task removes the node of the nodepool of the cluster, on its own or
+// with its nodepool or cluster. An empty node asks whether the whole nodepool is removed.
 func (r removal) removes(clusterID, nodepool, node string) bool {
 	if r.all || slices.Contains(r.clusters, clusterID) || slices.Contains(r.nodepools[clusterID], nodepool) {
 		return true
@@ -122,17 +153,25 @@ func (r removal) removes(clusterID, nodepool, node string) bool {
 	return slices.Contains(r.nodes[spec.WarmNodePoolBufferKey(clusterID, nodepool)], node)
 }
 
-// removeFrom removes from the clusters the loadbalancers, nodepools and nodes the task removes.
+// removeFrom deletes from c the load balancers, nodepools and nodes the task removed.
 func (r removal) removeFrom(c *spec.Clusters) {
 	if r.all || c.GetK8S() == nil {
 		return
 	}
+
 	if lbs := c.GetLoadBalancers(); lbs != nil {
-		lbs.Clusters = slices.DeleteFunc(lbs.Clusters, func(lb *spec.LBcluster) bool { return slices.Contains(r.clusters, lb.ClusterInfo.Id()) })
+		lbs.Clusters = slices.DeleteFunc(
+			lbs.Clusters,
+			func(lb *spec.LBcluster) bool { return slices.Contains(r.clusters, lb.ClusterInfo.Id()) },
+		)
 	}
+
 	for _, clusterID := range c.ClusterIDs() {
 		nps := c.NodePoolsForCluster(clusterID)
-		*nps = slices.DeleteFunc(*nps, func(np *spec.NodePool) bool { return slices.Contains(r.nodepools[clusterID], np.Name) })
+		*nps = slices.DeleteFunc(
+			*nps,
+			func(np *spec.NodePool) bool { return slices.Contains(r.nodepools[clusterID], np.Name) },
+		)
 		for _, np := range *nps {
 			nodepools.DeleteNodes(np, r.nodes[spec.WarmNodePoolBufferKey(clusterID, np.Name)])
 		}
@@ -141,31 +180,39 @@ func (r removal) removeFrom(c *spec.Clusters) {
 
 // removedBy returns what the task removes from the clusters.
 func removedBy(task *spec.Task) removal {
-	r := removal{nodepools: make(map[string][]string), nodes: make(map[string][]string), drains: make(map[string]bool)}
+	r := removal{
+		nodepools:         make(map[string][]string),
+		nodes:             make(map[string][]string),
+		leavesVMsToBuffer: make(map[string]bool),
+	}
+
 	if task.GetDelete() != nil {
 		r.all = true
 		return r
 	}
 
-	update := task.GetUpdate()
-	k8sID := update.GetState().GetK8S().GetClusterInfo().Id()
-	removeNodes := func(clusterID, nodepool string, nodes []string, whole bool) {
-		if whole {
-			r.nodepools[clusterID] = append(r.nodepools[clusterID], nodepool)
-			return
+	var (
+		update      = task.GetUpdate()
+		k8sID       = update.GetState().GetK8S().GetClusterInfo().Id()
+		removeNodes = func(clusterID, nodepool string, nodes []string, whole bool) {
+			if whole {
+				r.nodepools[clusterID] = append(r.nodepools[clusterID], nodepool)
+				return
+			}
+
+			key := spec.WarmNodePoolBufferKey(clusterID, nodepool)
+			r.nodes[key] = append(r.nodes[key], nodes...)
 		}
-		key := spec.WarmNodePoolBufferKey(clusterID, nodepool)
-		r.nodes[key] = append(r.nodes[key], nodes...)
-	}
+	)
 
 	switch delta := update.GetDelta().(type) {
 	case *spec.Update_DeleteLoadBalancer_:
 		r.clusters = append(r.clusters, delta.DeleteLoadBalancer.Handle)
 	case *spec.Update_KDeleteNodes:
-		r.drains[k8sID] = true
+		r.leavesVMsToBuffer[k8sID] = true
 		removeNodes(k8sID, delta.KDeleteNodes.Nodepool, delta.KDeleteNodes.Nodes, delta.KDeleteNodes.WithNodePool)
 	case *spec.Update_DeletedK8SNodes_:
-		r.drains[k8sID] = true
+		r.leavesVMsToBuffer[k8sID] = true
 		del := delta.DeletedK8SNodes
 		if whole := del.GetWhole().GetNodepool(); whole != nil {
 			removeNodes(k8sID, whole.Name, nil, true)
@@ -174,7 +221,7 @@ func removedBy(task *spec.Task) removal {
 		}
 	case *spec.Update_DeletedLoadBalancerNodes_:
 		del := delta.DeletedLoadBalancerNodes
-		r.drains[del.Handle] = true
+		r.leavesVMsToBuffer[del.Handle] = true
 		if whole := del.GetWhole().GetNodepool(); whole != nil {
 			removeNodes(del.Handle, whole.Name, nil, true)
 		} else {
@@ -184,114 +231,46 @@ func removedBy(task *spec.Task) removal {
 	return r
 }
 
-// releaseCommitted hands over to the buffer the nodes the committed task drained, and drops
-// the infrastructure it destroyed. When the task replaced the current state, the nodepools
-// that are part of it are no longer outside.
-func releaseCommitted(buffer map[string]*spec.InfraNodePool, task *spec.Task, current *spec.Clusters, replacedCurrent bool) {
-	removed := removedBy(task)
-	registeredCluster, registeredNodePool := addedNodePool(task.GetUpdate())
-	for key, e := range buffer {
-		name := e.GetNodepool().GetName()
-		whole := removed.removes(e.ClusterId, name, "")
-		switch {
-		case whole && (e.Phase == phaseRemoving || !removed.drains[e.ClusterId]):
-			delete(buffer, key)
-			continue
-		case removed.drains[e.ClusterId]:
-			e.Leaving = slices.DeleteFunc(e.Leaving, func(n *spec.Node) bool {
-				if !whole && !removed.removes(e.ClusterId, name, n.Name) {
-					return false
-				}
-				e.Destroyable = append(e.Destroyable, n)
-				return true
-			})
-			if whole {
-				if err := transitionNodePoolPhase(e, nodePoolDrainCommitted); err != nil {
-					log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
-				}
-			}
-		default:
-			e.Leaving = slices.DeleteFunc(e.Leaving, func(n *spec.Node) bool { return removed.removes(e.ClusterId, name, n.Name) })
-		}
+// bufferedInfraToKeep returns, keyed by cluster id, the buffer's nodes and nodepools the task doesn't
+// remove itself; the task renders them so their infrastructure isn't destroyed.
+func bufferedInfraToKeep(buffer map[string]*spec.InfraNodePool, task *spec.Task) map[string]*spec.Update_BufferedNodes {
+	var (
+		removed = removedBy(task)
+		keep    = make(map[string]*spec.Update_BufferedNodes)
+	)
 
-		if replacedCurrent {
-			nps := current.NodePoolsForCluster(e.ClusterId)
-			if nps == nil {
-				// The cluster no longer exists, along with its infrastructure.
-				delete(buffer, key)
-				continue
-			}
-			if np := nodepools.FindByName(name, *nps); np != nil {
-				if err := transitionNodePoolPhase(e, nodePoolJoined); err != nil {
-					log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
-				}
-				joinedNodes := nodepools.NodeNames(np.Nodes)
-				isJoined := func(n *spec.Node) bool { return slices.Contains(joinedNodes, n.Name) }
-				e.Built = slices.DeleteFunc(e.Built, isJoined)
-				// A drained node the committed state holds again, as a rollback joined it back, is kept.
-				e.Destroyable = slices.DeleteFunc(e.Destroyable, isJoined)
-			}
-		}
-		if e.Phase != phaseJoined && e.ClusterId == registeredCluster && name == registeredNodePool {
-			if err := transitionNodePoolPhase(e, nodePoolInfraAdded); err != nil {
-				log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
-			}
-		}
-
-		if e.NothingLeftToTrack() {
-			delete(buffer, key)
-		}
-	}
-}
-
-// addedNodePool returns the cluster and the name of the nodepool the update adds, if any.
-func addedNodePool(update *spec.Update) (clusterID, nodepool string) {
-	if np := update.GetTfAddK8SNodes().GetNew().GetNodepool(); np != nil {
-		return update.GetState().GetK8S().GetClusterInfo().Id(), np.Name
-	}
-	if add := update.GetTfAddLoadBalancerNodes(); add.GetNew() != nil {
-		return add.Handle, add.GetNew().GetNodepool().GetName()
-	}
-	if join := update.GetAddedK8SNodes(); join.GetNewNodePool() {
-		return update.GetState().GetK8S().GetClusterInfo().Id(), join.GetNodepool()
-	}
-	if join := update.GetAddedLoadBalancerNodes(); join.GetNewNodePool() {
-		return join.GetHandle(), join.GetNodePool()
-	}
-	return "", ""
-}
-
-// bufferedNodes returns, keyed by cluster id, the nodes outside of the current state, leaving
-// or being built, that the task does not remove itself, in copies of their nodepools holding
-// only them, and the nodepools outside of the current state the task does not remove, even
-// without nodes, as their common infrastructure exists until it is removed.
-func bufferedNodes(buffer map[string]*spec.InfraNodePool, task *spec.Task) map[string]*spec.Update_BufferedNodes {
-	removed := removedBy(task)
-	out := make(map[string]*spec.Update_BufferedNodes)
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
-		e := buffer[key]
-		name := e.GetNodepool().GetName()
-		var nodes []*spec.Node
+		var (
+			e    = buffer[key]
+			name = e.GetNodepool().GetName()
+		)
+
+		var nodesToKeep []*spec.Node
 		for _, n := range slices.Concat(e.Leaving, e.Destroyable, e.Building, e.Built) {
 			if !removed.removes(e.ClusterId, name, n.Name) {
-				nodes = append(nodes, proto.Clone(n).(*spec.Node))
+				nodesToKeep = append(nodesToKeep, proto.Clone(n).(*spec.Node))
 			}
 		}
-		carried := e.Phase != phaseJoined && !removed.removes(e.ClusterId, name, "")
-		if len(nodes) == 0 && !carried {
+
+		// A nodepool that isn't joined keeps its common infrastructure even without nodes, unless the task removes it.
+		notJoined := e.Phase != phaseJoined
+		commonInfraToKeep := notJoined && !removed.removes(e.ClusterId, name, "")
+		if len(nodesToKeep) == 0 && !commonInfraToKeep {
 			continue
 		}
+
 		np := nodepools.WithoutNodes(e.Nodepool)
-		nodepools.AppendDynamicNodes(np, nodes)
-		if out[e.ClusterId] == nil {
-			out[e.ClusterId] = new(spec.Update_BufferedNodes)
+		nodepools.AppendDynamicNodes(np, nodesToKeep)
+		if keep[e.ClusterId] == nil {
+			keep[e.ClusterId] = new(spec.Update_BufferedNodes)
 		}
-		out[e.ClusterId].Nodepools = append(out[e.ClusterId].Nodepools, np)
+		keep[e.ClusterId].Nodepools = append(keep[e.ClusterId].Nodepools, np)
 	}
-	if len(out) == 0 {
+
+	if len(keep) == 0 {
 		return nil
 	}
-	return out
+	return keep
 }
 
 // withBufferedNodePools returns a copy of the state with the nodepools the buffer holds outside
@@ -318,7 +297,7 @@ func withBufferedNodePools(state *spec.Clusters, buffer map[string]*spec.InfraNo
 // common infrastructure: the dynamic nodepools without nodes the current state lacks and the task
 // does not add, whether or not the buffer still holds them.
 func withoutCarriedNodePools(state, current *spec.Clusters, update *spec.Update) {
-	addedCluster, added := addedNodePool(update)
+	addedCluster, added := update.AddedNodePool()
 	for _, clusterID := range state.ClusterIDs() {
 		nps, was := state.NodePoolsForCluster(clusterID), current.NodePoolsForCluster(clusterID)
 		if nps == nil || was == nil {
@@ -331,35 +310,31 @@ func withoutCarriedNodePools(state, current *spec.Clusters, update *spec.Update)
 	}
 }
 
-// bufferNodePools returns the nodepools of the entries of the buffer.
-func bufferNodePools(buffer map[string]*spec.InfraNodePool) []*spec.NodePool {
-	out := make([]*spec.NodePool, 0, len(buffer))
-	for _, e := range buffer {
-		out = append(out, e.Nodepool)
-	}
-	return out
-}
-
 // rotateCredentials updates the credentials of the passed in nodepools with those of the provider
 // of the same name in the desired state, which also covers nodepools no longer part of it.
 // Returns whether any credential was updated.
 func rotateCredentials(desired *spec.Clusters, nps ...*spec.NodePool) (updated bool) {
-	providers := make(map[string]*spec.Provider)
-	collect := func(nps []*spec.NodePool) {
-		for _, np := range nps {
-			if p := np.GetDynamicNodePool().GetProvider(); p != nil {
-				providers[p.SpecName] = p
+	var (
+		providers = make(map[string]*spec.Provider)
+		collect   = func(nps []*spec.NodePool) {
+			for _, np := range nps {
+				if p := np.GetDynamicNodePool().GetProvider(); p != nil {
+					providers[p.SpecName] = p
+				}
 			}
 		}
-	}
+	)
+
 	collect(desired.GetK8S().GetClusterInfo().GetNodePools())
 	for _, lb := range desired.GetLoadBalancers().GetClusters() {
 		collect(lb.GetClusterInfo().GetNodePools())
 	}
 
 	for _, np := range nps {
-		current := np.GetDynamicNodePool().GetProvider()
-		from := providers[current.GetSpecName()]
+		var (
+			current = np.GetDynamicNodePool().GetProvider()
+			from    = providers[current.GetSpecName()]
+		)
 		if !current.CredentialsEqual(from) && current.CopyCredentials(from) {
 			updated = true
 		}

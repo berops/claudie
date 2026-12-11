@@ -268,7 +268,8 @@ func ScheduleNodePoolBufferBuilds(buffer map[string]*spec.InfraNodePool, current
 			continue
 		}
 		for _, np := range nodepools.Dynamic(*wanted) {
-			e := buffer[spec.WarmNodePoolBufferKey(clusterID, np.Name)]
+			key := spec.WarmNodePoolBufferKey(clusterID, np.Name)
+			e := buffer[key]
 			joined := clusters.FindNodePool(current, clusterID, np.Name)
 
 			switch {
@@ -298,12 +299,27 @@ func ScheduleNodePoolBufferBuilds(buffer map[string]*spec.InfraNodePool, current
 
 			var task *spec.Task
 			if joined != nil {
-				e = bufferEntry(buffer, clusterID, joined, phaseJoined)
+				// More nodes for a nodepool already in the cluster.
 				task = buildNodesTask(current, clusterID, np.Name, missing)
+				if e == nil {
+					e = &spec.InfraNodePool{
+						ClusterId: clusterID,
+						Nodepool:  nodepools.WithoutNodes(joined),
+						Phase:     phaseJoined,
+					}
+				}
 			} else {
-				e = bufferEntry(buffer, clusterID, np, phaseCovered)
+				// The first nodes of a new nodepool.
 				task = buildNodePoolTask(current, clusterID, np, missing)
+				if e == nil {
+					e = &spec.InfraNodePool{
+						ClusterId: clusterID,
+						Nodepool:  nodepools.WithoutNodes(np),
+						Phase:     phaseCovered,
+					}
+				}
 			}
+			buffer[key] = e
 			e.Building = missing
 			e.Task = &spec.InfraTask{
 				Id:          uuid.New().String(),

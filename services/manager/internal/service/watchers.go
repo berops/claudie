@@ -76,12 +76,12 @@ func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
 			}
 
 			// The buffer works on its tasks across the rounds, which end with the InFlight tasks.
-			anyError = anyError || hasInfraTaskIn(buffer, spec.Workflow_ERROR)
+			anyError = anyError || hasNodePoolBufferTaskIn(buffer, spec.Workflow_ERROR)
 
 			// A cluster in error counts as done, as no further work is done with it. Tasks of the buffer
 			// whose publishing failed keep it from being done, so that publishing them is retried.
 			if status := state.State.Status; status == spec.Workflow_DONE.String() || status == spec.Workflow_ERROR.String() {
-				if !hasInfraTaskIn(buffer, spec.Workflow_WAIT_FOR_PICKUP) {
+				if !hasNodePoolBufferTaskIn(buffer, spec.Workflow_WAIT_FOR_PICKUP) {
 					clustersDone++
 				}
 				anyError = anyError || status == spec.Workflow_ERROR.String()
@@ -373,8 +373,8 @@ func (s *Service) WatchForDoneOrErrorDocuments(ctx context.Context) error {
 	return nil
 }
 
-// hasInfraTaskIn returns whether any task of the buffer has the passed in status.
-func hasInfraTaskIn(buffer map[string]*spec.InfraNodePool, status spec.Workflow_Status) bool {
+// hasNodePoolBufferTaskIn returns whether any task of the buffer has the passed in status.
+func hasNodePoolBufferTaskIn(buffer map[string]*spec.InfraNodePool, status spec.Workflow_Status) bool {
 	for _, e := range buffer {
 		if e.GetTask().GetStatus() == status {
 			return true
@@ -450,7 +450,7 @@ func messageForStage(
 	}
 
 	if update := task.GetUpdate(); update != nil {
-		update.BufferedNodes = bufferedNodes(buffer, &task)
+		update.BufferedNodes = bufferedInfraToKeep(buffer, &task)
 	}
 
 	work.Task = &task

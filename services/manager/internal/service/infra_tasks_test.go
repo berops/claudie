@@ -106,7 +106,7 @@ func TestScheduleNodePoolBufferTasksSkipsNodesTheBufferHasToDestroy(t *testing.T
 	desired := bufferState(withCount(bufferNodePool("work", "work-1", "work-2")))
 	id := current.K8S.ClusterInfo.Id()
 	buffer := make(map[string]*spec.InfraNodePool)
-	recordInFlight(buffer, &spec.TaskEvent{Task: kDeleteWorkNodes(desired, "work-2")})
+	markInFlightChanges(buffer, &spec.TaskEvent{Task: kDeleteWorkNodes(desired, "work-2")})
 
 	if ScheduleNodePoolBufferTasks(buffer, current, desired, nil, nil) {
 		t.Fatalf("nodepool buffer task scheduled building leaving node work-2 = true, want false")
@@ -297,7 +297,7 @@ func TestOutdatedBuiltNodesAnInFlightTaskJoinsAreKept(t *testing.T) {
 // renderedNodeNames returns the nodes of the nodepool of the cluster the terraformer renders for the
 // task: those of its state merged with its buffered ones.
 func renderedNodeNames(task *spec.Task, buffer map[string]*spec.InfraNodePool, clusterID, nodepool string) []string {
-	buffered := bufferedNodes(buffer, task)[clusterID].GetNodepools()
+	buffered := bufferedInfraToKeep(buffer, task)[clusterID].GetNodepools()
 	nps := nodepools.WithBuffered(nodepools.Dynamic(task.GetUpdate().GetState().GetK8S().GetClusterInfo().GetNodePools()), buffered)
 	return nodepools.NodeNames(nodepools.FindByName(nodepool, nps).GetNodes())
 }
@@ -506,15 +506,15 @@ func TestHasCommonInfraOnlyOfRegisteredNodePoolsOrNodePoolsWithBuiltNodes(t *tes
 	}
 }
 
-func TestReleaseCommittedCoversTheRegisteredNodePool(t *testing.T) {
+func TestCommitIntoBufferCoversTheRegisteredNodePool(t *testing.T) {
 	current := bufferState(withCount(bufferNodePool("work", "work-1")))
 	id := current.K8S.ClusterInfo.Id()
 	far := inNewRegion(withCount(bufferNodePool(farNodePool, "far-1")))
 	register := ScheduleRegisterNodePool(current, far)
 	buffer := make(map[string]*spec.InfraNodePool)
-	recordInFlight(buffer, register)
+	markInFlightChanges(buffer, register)
 
-	releaseCommitted(buffer, register.Task, current, true)
+	commitIntoBuffer(buffer, register.Task, current, true)
 	if got, want := buffer[spec.WarmNodePoolBufferKey(id, farNodePool)].GetPhase(), phaseCovered; got != want {
 		t.Fatalf("phase of registered nodepool far = %v, want %v", got, want)
 	}
@@ -614,8 +614,8 @@ func TestScheduleNodePoolBufferTasksDestroysDrainedLoadBalancerNodes(t *testing.
 	drain := ScheduleDeletionLoadBalancerNodePools(current, cid, &diff, LoadBalancerNodePoolsOptions{})
 	drained, _ := drain.Task.MutableClusters()
 	buffer := make(map[string]*spec.InfraNodePool)
-	recordInFlight(buffer, drain)
-	releaseCommitted(buffer, drain.Task, drained, true)
+	markInFlightChanges(buffer, drain)
+	commitIntoBuffer(buffer, drain.Task, drained, true)
 
 	if !ScheduleNodePoolBufferTasks(buffer, drained, drained, nil, nil) {
 		t.Fatalf("nodepool buffer task scheduled for drained loadbalancer nodes = false, want true")

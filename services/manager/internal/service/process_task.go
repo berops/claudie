@@ -578,7 +578,7 @@ func propagateInFlightState(state *store.ClusterState) error {
 	if scheduledInFront := state.InFlight.LowerPriority != nil; scheduledInFront {
 		// It commits only what it removed: into the current state, and into the state of each
 		// task behind it, which keeps its own changes.
-		releaseCommitted(buffer, task, taskState, false)
+		commitIntoBuffer(buffer, task, taskState, false)
 		removed := removedBy(task)
 		for behind := state.InFlight.LowerPriority; behind != nil; behind = behind.LowerPriority {
 			behindTask, err := store.ConvertToGRPCTask(behind.Task)
@@ -601,7 +601,7 @@ func propagateInFlightState(state *store.ClusterState) error {
 	} else {
 		// Its state replaces the current state, without the buffer's nodepools it only carried.
 		withoutCarriedNodePools(taskState, current, task.GetUpdate())
-		releaseCommitted(buffer, task, taskState, true)
+		commitIntoBuffer(buffer, task, taskState, true)
 		current = taskState
 	}
 
@@ -610,6 +610,84 @@ func propagateInFlightState(state *store.ClusterState) error {
 	}
 	state.Current, err = store.ConvertFromGRPCClusters(current)
 	return err
+}
+
+// commitIntoBuffer updates the buffer for the committed task: the VMs it left to the buffer become
+// destroyable, and the nodepools it removed, joined or registered move on to their next phase.
+func commitIntoBuffer(buffer map[string]*spec.InfraNodePool, task *spec.Task, current *spec.Clusters, replacedCurrent bool) {
+	removed := removedBy(task)
+	addedCluster, addedNodePool := task.GetUpdate().AddedNodePool()
+
+	for key, e := range buffer {
+		var (
+			name                 = e.GetNodepool().GetName()
+			wholeNodePoolRemoved = removed.removes(e.ClusterId, name, "")
+			vmsLeftToBuffer      = removed.leavesVMsToBuffer[e.ClusterId]
+			isRemoved            = func(n *spec.Node) bool { return removed.removes(e.ClusterId, name, n.Name) }
+		)
+
+		switch {
+		// Nothing of the nodepool is left: the task destroyed it, or it only waited for its common infrastructure to go.
+		case wholeNodePoolRemoved && (e.Phase == phaseRemoving || !vmsLeftToBuffer):
+			delete(buffer, key)
+			continue
+		// The task only took the nodes out of use: the buffer destroys their VMs next.
+		case vmsLeftToBuffer:
+			var stillLeaving []*spec.Node
+			for _, n := range e.Leaving {
+				if isRemoved(n) {
+					e.Destroyable = append(e.Destroyable, n)
+				} else {
+					stillLeaving = append(stillLeaving, n)
+				}
+			}
+			e.Leaving = stillLeaving
+			if wholeNodePoolRemoved {
+				if err := transitionNodePoolPhase(e, nodePoolDrainCommitted); err != nil {
+					log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
+				}
+			}
+		// The task destroyed the nodes itself.
+		default:
+			e.Leaving = slices.DeleteFunc(e.Leaving, isRemoved)
+		}
+
+		// When the task's state replaced the current state, the entry follows what is in it now.
+		if replacedCurrent {
+			committedNodePools := current.NodePoolsForCluster(e.ClusterId)
+			if committedNodePools == nil {
+				// The task removed the cluster, along with its infrastructure.
+				delete(buffer, key)
+				continue
+			}
+			if committed := nodepools.FindByName(name, *committedNodePools); committed != nil {
+				if err := transitionNodePoolPhase(e, nodePoolJoined); err != nil {
+					log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
+				}
+
+				// Nodes now in the cluster are no longer the buffer's to join or to destroy; a rollback
+				// can join back a node already handed over for destruction.
+				inCluster := nodepools.NodeNames(committed.Nodes)
+				isInCluster := func(n *spec.Node) bool { return slices.Contains(inCluster, n.Name) }
+
+				e.Built = slices.DeleteFunc(e.Built, isInCluster)
+				e.Destroyable = slices.DeleteFunc(e.Destroyable, isInCluster)
+			}
+		}
+
+		// A nodepool the task added that isn't in the cluster yet now has its common infrastructure.
+		addedByTask := e.ClusterId == addedCluster && name == addedNodePool
+		alreadyJoined := e.Phase == phaseJoined
+		if addedByTask && !alreadyJoined {
+			if err := transitionNodePoolPhase(e, nodePoolInfraAdded); err != nil {
+				log.Error().Err(err).Msg("Skipping a transition of the warm nodepool buffer")
+			}
+		}
+
+		if e.NothingLeftToTrack() {
+			delete(buffer, key)
+		}
+	}
 }
 
 // LBNodePoolCounterKey is the key of a loadbalancer nodepool in [store.Counters],
