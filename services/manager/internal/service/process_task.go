@@ -34,8 +34,7 @@ type (
 
 	Stores struct {
 		store store.Store
-		// wake asks the Pending watcher to run soon; nil does nothing.
-		wake func()
+		wake  func()
 	}
 )
 
@@ -76,7 +75,7 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) (acknowledge boo
 	}
 
 	if cluster.InFlight == nil || (cluster.InFlight.Id != work.TaskID) {
-		acknowledge = processInfraTask(ctx, logger, im, cluster, stores, work)
+		acknowledge = processNodePoolBufferTask(ctx, logger, im, cluster, stores, work)
 		if acknowledge {
 			metrics.NatsMsgsAcknowledged.Inc()
 		} else {
@@ -192,9 +191,9 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) (acknowledge boo
 	return
 }
 
-// processInfraTask records the result of a task of the buffer of the cluster, ignoring results
+// processNodePoolBufferTask records the result of a task of the buffer of the cluster, ignoring results
 // of tasks no longer worked on.
-func processInfraTask(
+func processNodePoolBufferTask(
 	ctx context.Context,
 	logger zerolog.Logger,
 	im *store.Config,
@@ -217,13 +216,29 @@ func processInfraTask(
 		}
 	}
 	e := buffer[key]
-	if e == nil || e.Task.Status == spec.Workflow_ERROR || !resultOfStage(e.Task.Task, work) {
+
+	// Terraformer works on the VMs stage of the task, and ansibler on the preparation stage.
+	stage := nodePoolBufferTaskStage(e.GetTask().GetTask())
+	worker := store.Terraformer
+	if stage == infraStagePreparation {
+		worker = store.Ansibler
+	}
+
+	var (
+		// No entry runs the task: a late result of a task the buffer is done with.
+		unknownTask = e == nil
+		// The task failed before, so its late results are ignored.
+		alreadyFailed = e.GetTask().GetStatus() == spec.Workflow_ERROR
+		// The result is of another stage than the one the task is at.
+		otherStage = work.TaskStage != stage || work.Stage != worker
+	)
+	if unknownTask || alreadyFailed || otherStage {
 		logger.Warn().Msg("Received task for cluster does not match, ignoring.")
 		return true
 	}
 
 	if err := work.Result.Error; err != nil {
-		logger.Warn().Msgf("Infra task %q failed: %s", work.TaskID, err.Description)
+		logger.Warn().Msgf("Nodepool buffer task %q failed: %s", work.TaskID, err.Description)
 		PopulateTaskErrorCounters(e.Task.Task, &cluster.Counters)
 		e.Fail(err.Description)
 	} else {
@@ -232,9 +247,9 @@ func processInfraTask(
 			logger.Err(err).Msg("Failed to unmarshal the current state")
 			return false
 		}
-		logger.Info().Msgf("Infra task %q finished", work.TaskID)
-		if err := completeInfraTask(buffer, key, current, work.Result); err != nil {
-			logger.Err(err).Msgf("Failed to consume the result of infra task %q", work.TaskID)
+		logger.Info().Msgf("Nodepool buffer task %q finished", work.TaskID)
+		if err := completeNodePoolBufferTask(buffer, key, current, work.Result); err != nil {
+			logger.Err(err).Msgf("Failed to consume the result of nodepool buffer task %q", work.TaskID)
 			e.Fail(err.Error())
 		}
 	}
@@ -258,9 +273,9 @@ func processInfraTask(
 	return true
 }
 
-// completeInfraTask updates the entry with the successful result of its task: built VMs go on to be
+// completeNodePoolBufferTask updates the entry with the successful result of its task: built VMs go on to be
 // prepared, prepared nodes become built, and destroyed nodes are dropped from the entry.
-func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, current *spec.Clusters, result *spec.TaskResult) error {
+func completeNodePoolBufferTask(buffer map[string]*spec.InfraNodePool, key string, current *spec.Clusters, result *spec.TaskResult) error {
 	e := buffer[key]
 	// Worked on a copy, so a result that fails to be consumed leaves the task of the entry as it was.
 	task := proto.Clone(e.Task.GetTask()).(*spec.Task)
@@ -269,13 +284,12 @@ func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, curren
 	switch update.GetDelta().(type) {
 	// The VMs are built: the same task goes on to prepare them.
 	case *spec.Update_TfAddK8SNodes, *spec.Update_TfAddLoadBalancerNodes:
-		if built, ok := result.GetResult().(*spec.TaskResult_Update); ok {
-			if err := task.ConsumeUpdateResult(built); err != nil {
-				return err
-			}
-		}
-		if !task.GetUpdate().PreparesSpawnedVMs() {
+		built, ok := result.GetResult().(*spec.TaskResult_Update)
+		if !ok {
 			return errors.New("the result of the build carries no built nodes")
+		}
+		if err := task.ConsumeUpdateResult(built); err != nil {
+			return err
 		}
 		e.Task.Task = task
 		e.Task.Status = spec.Workflow_WAIT_FOR_PICKUP
@@ -336,16 +350,19 @@ func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, curren
 			covering = append(covering, o.Nodepool)
 		}
 
-		commonInfraUsedByOthers := !extofu.NeedsCommonInfra(covering, e.Nodepool)
-		// Then only the entry goes; otherwise it is removing until its common infrastructure is removed too.
-		if commonInfraUsedByOthers {
+		// The VMs are gone. Whether no other nodepool uses its common infrastructure any more.
+		lastUserOfCommonInfra := extofu.NeedsCommonInfra(covering, e.Nodepool)
+		if lastUserOfCommonInfra {
+			// Its common infrastructure is left, which an InFlight task removes next.
+			if err := transitionNodePoolPhase(e, nodePoolDestroyed); err != nil {
+				return err
+			}
+			e.Destroyable = nil
+		} else {
+			// Other nodepools still use it, or it has none: nothing is left to track.
 			delete(buffer, key)
 			return nil
 		}
-		if err := transitionNodePoolPhase(e, nodePoolDestroyed); err != nil {
-			return err
-		}
-		e.Destroyable = nil
 	}
 
 	// The task is done.
@@ -354,16 +371,6 @@ func completeInfraTask(buffer map[string]*spec.InfraNodePool, key string, curren
 		delete(buffer, key)
 	}
 	return nil
-}
-
-// resultOfStage returns whether the work carries the result of the stage the task of the buffer is at.
-func resultOfStage(task *spec.Task, work Work) bool {
-	stage := infraTaskStage(task)
-	kind := store.Terraformer
-	if stage == infraStagePreparation {
-		kind = store.Ansibler
-	}
-	return work.TaskStage == stage && work.Stage == kind
 }
 
 func (s Stores) wakePending() {
@@ -546,73 +553,62 @@ func propagateResult(logger zerolog.Logger, cluster *store.ClusterState, result 
 	return nil
 }
 
+// propagateInFlightState commits the finished InFlight task into the current state and the buffer.
 func propagateInFlightState(state *store.ClusterState) error {
-	t, err := store.ConvertToGRPCTask(state.InFlight.Task)
+	task, err := store.ConvertToGRPCTask(state.InFlight.Task)
 	if err != nil {
 		return err
 	}
-
-	s, err := t.MutableClusters()
+	// The state the task ends with.
+	taskState, err := task.MutableClusters()
 	if err != nil {
 		return err
 	}
-
-	PopulateTaskSuccessCounters(t, &state.Counters)
-
+	current, err := store.ConvertToGRPCClusters(state.Current)
+	if err != nil {
+		return err
+	}
 	buffer, err := store.ConvertToGRPCWarmNodePoolBuffer(state.WarmNodePoolBuffer)
 	if err != nil {
 		return err
 	}
-	committed, err := store.ConvertToGRPCClusters(state.Current)
-	if err != nil {
-		return err
-	}
 
-	inFront := state.InFlight.LowerPriority != nil
-	if !inFront {
-		withoutCarriedNodePools(s, committed, t.GetUpdate())
-	}
-	releaseCommitted(buffer, t, s, !inFront)
-	if state.WarmNodePoolBuffer, err = store.ConvertFromGRPCWarmNodePoolBuffer(buffer); err != nil {
-		return err
-	}
+	PopulateTaskSuccessCounters(task, &state.Counters)
 
-	// A task scheduled in front of others commits only what it removed, into the current
-	// state and into the state of each task behind it, which keeps its own changes.
-	if inFront {
-		removed := removedBy(t)
-		for te := state.InFlight.LowerPriority; te != nil; te = te.LowerPriority {
-			if err := rebaseOnRemoval(te, removed); err != nil {
+	if scheduledInFront := state.InFlight.LowerPriority != nil; scheduledInFront {
+		// It commits only what it removed: into the current state, and into the state of each
+		// task behind it, which keeps its own changes.
+		releaseCommitted(buffer, task, taskState, false)
+		removed := removedBy(task)
+		for behind := state.InFlight.LowerPriority; behind != nil; behind = behind.LowerPriority {
+			behindTask, err := store.ConvertToGRPCTask(behind.Task)
+			if err != nil {
+				return err
+			}
+			behindState, err := behindTask.MutableClusters()
+			if err != nil {
+				return err
+			}
+
+			removed.removeFrom(behindState)
+			behindTask.ReplaceClusters(behindState)
+
+			if behind.Task, err = store.ConvertFromGRPCTask(behindTask); err != nil {
 				return err
 			}
 		}
-		removed.removeFrom(committed)
-		state.Current, err = store.ConvertFromGRPCClusters(committed)
-		return err
+		removed.removeFrom(current)
+	} else {
+		// Its state replaces the current state, without the buffer's nodepools it only carried.
+		withoutCarriedNodePools(taskState, current, task.GetUpdate())
+		releaseCommitted(buffer, task, taskState, true)
+		current = taskState
 	}
 
-	cs, err := store.ConvertFromGRPCClusters(s)
-	if err != nil {
+	if state.WarmNodePoolBuffer, err = store.ConvertFromGRPCWarmNodePoolBuffer(buffer); err != nil {
 		return err
 	}
-
-	state.Current = cs
-	return nil
-}
-
-// rebaseOnRemoval removes from the state of the task what a task scheduled in front of it removed.
-func rebaseOnRemoval(te *store.TaskEvent, removed removal) error {
-	task, err := store.ConvertToGRPCTask(te.Task)
-	if err != nil {
-		return err
-	}
-	clusters, err := task.MutableClusters()
-	if err != nil {
-		return err
-	}
-	removed.removeFrom(clusters)
-	task.ReplaceClusters(clusters)
-	te.Task, err = store.ConvertFromGRPCTask(task)
+	state.Current, err = store.ConvertFromGRPCClusters(current)
 	return err
 }
 

@@ -193,12 +193,6 @@ func (task *TaskEvent) ChangedNodePools() NodePoolChanges {
 	return c
 }
 
-// PreparesSpawnedVMs returns whether the update of a build spawned the VMs of its nodes and prepares
-// them for joining, as the result of spawning them replaces the nodes to spawn with the added nodes.
-func (update *Update) PreparesSpawnedVMs() bool {
-	return update.GetAddedK8SNodes() != nil || update.GetAddedLoadBalancerNodes() != nil
-}
-
 // DeletedNodes returns whether the update destroys a whole nodepool, or else the nodes it destroys.
 func (update *Update) DeletedNodes() (whole bool, nodes []string) {
 	var partial []*Node

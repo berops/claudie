@@ -132,7 +132,7 @@ func bufferResultWakes(t *testing.T, state manifest.State) bool {
 		Stage:         store.Terraformer,
 		Result:        &spec.TaskResult{Error: &spec.TaskResult_Error{Kind: spec.TaskResult_Error_FATAL, Description: "simulated failure"}},
 	}
-	if !processInfraTask(ctx, zerolog.Nop(), im, im.Clusters["sim"], stores, work) {
+	if !processNodePoolBufferTask(ctx, zerolog.Nop(), im, im.Clusters["sim"], stores, work) {
 		t.Fatalf("result of the buffer task of a %s manifest was not acknowledged", state)
 	}
 	return woken

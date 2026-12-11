@@ -23,18 +23,20 @@ const (
 	infraStagePreparation               // ansibler preparing the built VMs, only for builds
 )
 
-// infraTaskStage returns the stage the task of the buffer is at. A build whose update carries the
-// added nodes, rather than the nodes to spawn, already spawned them and prepares them.
-func infraTaskStage(task *spec.Task) uint32 {
-	if task.GetUpdate().PreparesSpawnedVMs() {
+// nodePoolBufferTaskStage returns the stage the task of the buffer is at.
+func nodePoolBufferTaskStage(task *spec.Task) uint32 {
+	switch task.GetUpdate().GetDelta().(type) {
+	// Consuming the result of the build replaced the nodes to spawn with the added nodes, which are prepared next.
+	case *spec.Update_AddedK8SNodes_, *spec.Update_AddedLoadBalancerNodes_:
 		return infraStagePreparation
+	default:
+		return infraStageVMs
 	}
-	return infraStageVMs
 }
 
-// infraTaskPipeline returns the stages of the task of the buffer: nodes it builds are prepared
+// nodePoolBufferTaskPipeline returns the stages of the task of the buffer: nodes it builds are prepared
 // for joining right after.
-func infraTaskPipeline(t *spec.InfraTask) []*spec.Stage {
+func nodePoolBufferTaskPipeline(t *spec.InfraTask) []*spec.Stage {
 	update := t.GetTask().GetUpdate()
 	destroysVMs := update.GetDeletedK8SNodes() != nil || update.GetDeletedLoadBalancerNodes() != nil
 
@@ -187,10 +189,10 @@ func discardUnwanted(buffer map[string]*spec.InfraNodePool, current, desired *sp
 	}
 }
 
-// ScheduleBufferTasks schedules for the nodepools of the clusters buffer tasks, run next to the
+// ScheduleNodePoolBufferTasks schedules for the nodepools of the clusters buffer tasks, run next to the
 // InFlight task, destroying what the buffer discarded and building missing desired nodes. Returns
 // whether any task was scheduled.
-func ScheduleBufferTasks(buffer map[string]*spec.InfraNodePool, current, desired *spec.Clusters, inFlight, waiting *spec.TaskEvent) bool {
+func ScheduleNodePoolBufferTasks(buffer map[string]*spec.InfraNodePool, current, desired *spec.Clusters, inFlight, waiting *spec.TaskEvent) bool {
 	// Nothing is scheduled while the InFlight task was scheduled in front of another one,
 	// nor without the kubernetes cluster the buffer builds nodes for.
 	if inFlight.GetLowerPriority() != nil || current.GetK8S() == nil {
@@ -201,14 +203,14 @@ func ScheduleBufferTasks(buffer map[string]*spec.InfraNodePool, current, desired
 	if changed.All() {
 		return false
 	}
-	scheduledDestroys := ScheduleBufferDestroys(buffer, current, inFlight, changed)
-	scheduledBuilds := ScheduleBufferBuilds(buffer, current, desired, changed)
+	scheduledDestroys := ScheduleNodePoolBufferDestroys(buffer, current, inFlight, changed)
+	scheduledBuilds := ScheduleNodePoolBufferBuilds(buffer, current, desired, changed)
 	return scheduledDestroys || scheduledBuilds
 }
 
-// ScheduleBufferDestroys schedules for each entry of the buffer a task destroying the whole nodepool the
+// ScheduleNodePoolBufferDestroys schedules for each entry of the buffer a task destroying the whole nodepool the
 // buffer gave up on, or else its discarded nodes. Returns whether any task was scheduled.
-func ScheduleBufferDestroys(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, inFlight *spec.TaskEvent, changed spec.NodePoolChanges) bool {
+func ScheduleNodePoolBufferDestroys(buffer map[string]*spec.InfraNodePool, current *spec.Clusters, inFlight *spec.TaskEvent, changed spec.NodePoolChanges) bool {
 	var scheduled bool
 	taskNodes := inFlight.NodesOfUpdateTasks()
 	for _, key := range slices.Sorted(maps.Keys(buffer)) {
@@ -256,9 +258,9 @@ func ScheduleBufferDestroys(buffer map[string]*spec.InfraNodePool, current *spec
 	return scheduled
 }
 
-// ScheduleBufferBuilds schedules for each desired dynamic nodepool of the clusters a task building its
+// ScheduleNodePoolBufferBuilds schedules for each desired dynamic nodepool of the clusters a task building its
 // missing nodes. Returns whether any task was scheduled.
-func ScheduleBufferBuilds(buffer map[string]*spec.InfraNodePool, current, desired *spec.Clusters, changed spec.NodePoolChanges) bool {
+func ScheduleNodePoolBufferBuilds(buffer map[string]*spec.InfraNodePool, current, desired *spec.Clusters, changed spec.NodePoolChanges) bool {
 	var scheduled bool
 	for _, clusterID := range current.ClusterIDs() {
 		wanted := desired.NodePoolsForCluster(clusterID)

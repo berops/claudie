@@ -64,13 +64,13 @@ func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
 				continue clusters
 			}
 
-			if s.publishInfraTasks(ctx, scheduled.Name, cluster, current, buffer) {
+			if s.publishNodePoolBufferTasks(ctx, scheduled.Name, cluster, current, buffer) {
 				if state.WarmNodePoolBuffer, err = store.ConvertFromGRPCWarmNodePoolBuffer(buffer); err != nil {
 					logger.Err(err).Msgf("Failed to marshal the warm nodepool buffer of cluster %q", cluster)
 					continue clusters
 				}
 				if err := s.store.UpdateConfig(ctx, scheduled); err != nil {
-					logger.Err(err).Msgf("Failed to move published infra tasks of cluster %q to InProgress", cluster)
+					logger.Err(err).Msgf("Failed to move published nodepool buffer tasks of cluster %q to InProgress", cluster)
 				}
 				break clusters
 			}
@@ -383,9 +383,9 @@ func hasInfraTaskIn(buffer map[string]*spec.InfraNodePool, status spec.Workflow_
 	return false
 }
 
-// publishInfraTasks publishes the tasks of the buffer waiting to be picked up, on the current
+// publishNodePoolBufferTasks publishes the tasks of the buffer waiting to be picked up, on the current
 // state, and moves them to in progress. Returns whether any task was moved.
-func (s *Service) publishInfraTasks(ctx context.Context, inputManifestName, cluster string, current *spec.Clusters, buffer map[string]*spec.InfraNodePool) bool {
+func (s *Service) publishNodePoolBufferTasks(ctx context.Context, inputManifestName, cluster string, current *spec.Clusters, buffer map[string]*spec.InfraNodePool) bool {
 	logger := loggerutils.WithProjectAndCluster(inputManifestName, cluster)
 
 	var moved bool
@@ -396,10 +396,10 @@ func (s *Service) publishInfraTasks(ctx context.Context, inputManifestName, clus
 		}
 
 		// Preparing the built nodes keeps the state holding them.
-		stage := infraTaskStage(t.Task)
+		stage := nodePoolBufferTaskStage(t.Task)
 		if stage == infraStageVMs {
 			if err := t.Task.RebaseOn(current); err != nil {
-				logger.Err(err).Msgf("Failed to rebase infra task %q on the current state", t.Id)
+				logger.Err(err).Msgf("Failed to rebase nodepool buffer task %q on the current state", t.Id)
 				continue
 			}
 			// Decided now, as what the cluster joins nodes with may change before they are prepared.
@@ -410,20 +410,20 @@ func (s *Service) publishInfraTasks(ctx context.Context, inputManifestName, clus
 		}
 		task, err := proto.Marshal(t.Task)
 		if err != nil {
-			logger.Err(err).Msgf("Failed to marshal infra task %q", t.Id)
+			logger.Err(err).Msgf("Failed to marshal nodepool buffer task %q", t.Id)
 			continue
 		}
-		msg, _, err := messageForStage(inputManifestName, cluster, t.Id, task, stage, infraTaskPipeline(t), buffer)
+		msg, _, err := messageForStage(inputManifestName, cluster, t.Id, task, stage, nodePoolBufferTaskPipeline(t), buffer)
 		if err != nil {
-			logger.Err(err).Msgf("Ignoring infra task %q", t.Id)
+			logger.Err(err).Msgf("Ignoring nodepool buffer task %q", t.Id)
 			continue
 		}
 		if _, err := s.publisher.PublishMsg(ctx, &msg); err != nil {
-			logger.Err(err).Msgf("Failed to publish infra task %q", t.Id)
+			logger.Err(err).Msgf("Failed to publish nodepool buffer task %q", t.Id)
 			continue
 		}
 
-		logger.Info().Msgf("Moved infra task %q into the work queue %q: %s", t.Id, msg.Subject, t.Description)
+		logger.Info().Msgf("Moved nodepool buffer task %q into the work queue %q: %s", t.Id, msg.Subject, t.Description)
 		t.Status = spec.Workflow_IN_PROGRESS
 		moved = true
 	}

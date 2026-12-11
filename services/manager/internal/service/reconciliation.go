@@ -562,7 +562,7 @@ Failed to extract state from failed 'InFlight' state: %v
 		held := clusterResult[cluster] != Reschedule && state.InFlight != nil && state.InFlight == previousInFlight
 		if isUpdate && !held {
 			discardUnwanted(state.WarmNodePoolBuffer, current, desiredState, state.InFlight)
-			if ScheduleBufferTasks(state.WarmNodePoolBuffer, current, desiredState, state.InFlight, waiting) {
+			if ScheduleNodePoolBufferTasks(state.WarmNodePoolBuffer, current, desiredState, state.InFlight, waiting) {
 				logger.Info().Msg("Scheduled tasks building or destroying the infrastructure of nodepools")
 				clusterResult[cluster] = Reschedule
 			}
