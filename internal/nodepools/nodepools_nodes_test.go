@@ -53,3 +53,15 @@ func TestWithoutNodesDropsTheKeysOfStaticNodes(t *testing.T) {
 		t.Fatalf("node keys of the original: got %d, want 2", got)
 	}
 }
+
+func TestCopyNodesIntoAStaticNodePoolWithoutKeys(t *testing.T) {
+	dst := &spec.NodePool{Name: "static", Type: &spec.NodePool_StaticNodePool{StaticNodePool: &spec.StaticNodePool{}}}
+	CopyNodes(dst, staticNodePool("a", "b"), []string{"b"})
+
+	if got, want := NodeNames(dst.Nodes), []string{"b"}; !slices.Equal(got, want) {
+		t.Fatalf("copied nodes: got %v, want %v", got, want)
+	}
+	if got, want := dst.GetStaticNodePool().NodeKeys["b-ip"], "b-key"; got != want {
+		t.Fatalf("key of the copied node: got %q, want %q", got, want)
+	}
+}

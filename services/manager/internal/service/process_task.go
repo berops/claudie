@@ -237,6 +237,7 @@ func processNodePoolBufferTask(
 		return true
 	}
 
+	taskDescription := e.Task.Description
 	if err := work.Result.Error; err != nil {
 		logger.Warn().Msgf("Nodepool buffer task %q failed: %s", work.TaskID, err.Description)
 		PopulateTaskErrorCounters(e.Task.Task, &cluster.Counters)
@@ -252,6 +253,21 @@ func processNodePoolBufferTask(
 			logger.Err(err).Msgf("Failed to consume the result of nodepool buffer task %q", work.TaskID)
 			e.Fail(err.Error())
 		}
+	}
+
+	// With no task of its own in flight, the cluster shows the failure, as it does for a failed task.
+	if e.GetTask().GetStatus() == spec.Workflow_ERROR && cluster.InFlight == nil {
+		if len(cluster.State.Previous) >= PreviouslyCachedWorkflowResults {
+			cluster.State.Previous = cluster.State.Previous[1:]
+		}
+		cluster.State.Previous = append(cluster.State.Previous, store.FinishedWorkflow{
+			Status:          spec.Workflow_ERROR.String(),
+			Stage:           worker,
+			TaskDescription: taskDescription,
+			Timestamp:       time.Now().UTC().Format(time.RFC3339),
+		})
+		cluster.State.Status = spec.Workflow_ERROR.String()
+		cluster.State.Description = e.Task.Description
 	}
 
 	if cluster.WarmNodePoolBuffer, err = store.ConvertFromGRPCWarmNodePoolBuffer(buffer); err != nil {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	comm "github.com/berops/claudie/internal/command"
@@ -152,16 +153,23 @@ func (t *Terraform) Destroy() error {
 	return t.runRetried(args)
 }
 
-// PlannedChange is what a plan does to an object: its actions, and the reason
-// OpenTofu gives for them, such as "replace_because_tainted".
+// PlannedChange is what a plan does to an object: its resource address, its actions,
+// and the reason OpenTofu gives for them, such as "replace_because_tainted".
 type PlannedChange struct {
+	Address string
 	Actions []string
 	Reason  string
 }
 
-// Plan creates an execution plan saved to planFile inside the [Terraform.Directory]
-// and returns the planned change of each object, see [plannedChanges].
-func (t *Terraform) Plan(planFile string) (map[string]PlannedChange, error) {
+// Replaces returns whether the change replaces the object.
+func (c PlannedChange) Replaces() bool {
+	return slices.Contains(c.Actions, "delete") && slices.Contains(c.Actions, "create")
+}
+
+// Plan creates an execution plan saved to planFile inside the [Terraform.Directory],
+// limited to the targets and their dependencies if any are passed in, and returns the
+// planned change of each object, see [plannedChanges].
+func (t *Terraform) Plan(planFile string, targets ...string) (map[string]PlannedChange, error) {
 	if err := t.SpawnProcessLimit.Acquire(context.Background(), 1); err != nil {
 		return nil, fmt.Errorf("failed to prepare tofu plan process: %w", err)
 	}
@@ -177,6 +185,9 @@ func (t *Terraform) Plan(planFile string) (map[string]PlannedChange, error) {
 		"-input=false",
 		"-out=" + planFile,
 		fmt.Sprintf("--parallelism=%v", t.Parallelism),
+	}
+	for _, target := range targets {
+		args = append(args, "-target="+target)
 	}
 
 	if err := t.runRetried(args); err != nil {
@@ -221,7 +232,11 @@ func plannedChanges(jsonPlan []byte) (map[string]PlannedChange, error) {
 		if rc.Deposed != "" {
 			object = fmt.Sprintf("%s (deposed %s)", rc.Address, rc.Deposed)
 		}
-		changes[object] = PlannedChange{Actions: rc.Change.Actions, Reason: rc.ActionReason}
+		changes[object] = PlannedChange{
+			Address: rc.Address,
+			Actions: rc.Change.Actions,
+			Reason:  rc.ActionReason,
+		}
 	}
 	return changes, nil
 }

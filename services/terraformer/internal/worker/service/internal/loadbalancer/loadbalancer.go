@@ -337,6 +337,11 @@ func (l *LBcluster) NodePool(logger zerolog.Logger, name string) error {
 
 // Dns reconciles the DNS records of the loadbalancer to point to all of its nodes.
 func (l *LBcluster) Dns(logger zerolog.Logger) error {
+	// A loadbalancer without DNS, as a failed replacement of it leaves, has no records to point.
+	if l.Cluster.Dns == nil {
+		return nil
+	}
+
 	dbuilder := cluster_builder.DnsBuilder{
 		ClusterName:       l.Cluster.ClusterInfo.Name,
 		ClusterHash:       l.Cluster.ClusterInfo.Hash,

@@ -357,7 +357,8 @@ func (c *ClusterBuilder) ReconcileCommon() (extofu.NetworkingOutput, error) {
 // no longer rendered for any of the nodepools. A replacement changes the ID of
 // a resource that existing nodepools may still reference, which would require
 // them to be reconciled again. An object left tainted by a failed create is
-// replaced, as no nodepool was built against it.
+// replaced, as no nodepool was built against it. A replacement no nodepool
+// change needs, as of a drifted object, is left pending for a full reconcile.
 func (c *ClusterBuilder) ReconcileCommonNoReplace() (extofu.NetworkingOutput, error) {
 	tofu := tofu.Terraform{
 		Directory: c.inner.networkingDir,
@@ -386,18 +387,30 @@ func (c *ClusterBuilder) ReconcileCommonNoReplace() (extofu.NetworkingOutput, er
 		return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
 	}
 
-	for address, change := range changes {
-		replaces := slices.Contains(change.Actions, "delete") && slices.Contains(change.Actions, "create")
-		if replaces && change.Reason != "replace_because_tainted" {
+	addresses, replaced := changesWithoutReplacement(changes)
+	switch {
+	case replaced == "":
+		// Nothing is replaced: the plan is applied as it is.
+		if err := tofu.ApplyPlan(planFile); err != nil {
+			return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
+		}
+	case len(addresses) == 0:
+		// Only a replacement no nodepool change needs is pending, which is left to a full reconcile.
+	default:
+		// The other changes are planned again on their own, and applied only if they replace nothing.
+		targeted, err := tofu.Plan(planFile, addresses...)
+		if err != nil {
+			return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
+		}
+		if _, replaced := changesWithoutReplacement(targeted); replaced != "" {
 			return extofu.NetworkingOutput{}, fmt.Errorf(
-				"%w: plan would replace %s, replacing existing common infrastructure is not allowed when adding nodepools",
-				ErrTofuCommonInfrastructure, address,
+				"%w: plan would replace %s, replacing existing common infrastructure is not allowed when adding or removing nodepools",
+				ErrTofuCommonInfrastructure, replaced,
 			)
 		}
-	}
-
-	if err := tofu.ApplyPlan(planFile); err != nil {
-		return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
+		if err := tofu.ApplyPlan(planFile); err != nil {
+			return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
+		}
 	}
 
 	out, err := tofu.OutputAll()
@@ -405,6 +418,33 @@ func (c *ClusterBuilder) ReconcileCommonNoReplace() (extofu.NetworkingOutput, er
 		return extofu.NetworkingOutput{}, err
 	}
 	return extofu.NetworkingOutput{All: out}, nil
+}
+
+// changesWithoutReplacement returns the sorted addresses of the resources the plan changes without
+// replacing them, and the first object it replaces, other than one a failed create left tainted.
+func changesWithoutReplacement(changes map[string]tofu.PlannedChange) ([]string, string) {
+	var replaced []string
+	for object, change := range changes {
+		if change.Replaces() && change.Reason != "replace_because_tainted" {
+			replaced = append(replaced, object)
+		}
+	}
+	slices.Sort(replaced)
+
+	var addresses []string
+	for _, change := range changes {
+		unchanged := slices.Equal(change.Actions, []string{"no-op"}) || slices.Equal(change.Actions, []string{"read"})
+		replacesAddress := slices.ContainsFunc(replaced, func(object string) bool { return changes[object].Address == change.Address })
+		if !unchanged && !replacesAddress && !slices.Contains(addresses, change.Address) {
+			addresses = append(addresses, change.Address)
+		}
+	}
+	slices.Sort(addresses)
+
+	if len(replaced) == 0 {
+		return addresses, ""
+	}
+	return addresses, replaced[0]
 }
 
 func (c *ClusterBuilder) DestroyCommon() error {

@@ -244,7 +244,12 @@ func CopyNodes(dst, src *spec.NodePool, nodes []string) {
 		case *spec.NodePool_DynamicNodePool:
 			dst.GetDynamicNodePool().Count += 1
 		case *spec.NodePool_StaticNodePool:
-			dst.GetStaticNodePool().NodeKeys[n.Public] = src.StaticNodePool.NodeKeys[n.Public]
+			stt := dst.GetStaticNodePool()
+			// A static nodepool without nodes has no keys once cloned or decoded.
+			if stt.NodeKeys == nil {
+				stt.NodeKeys = make(map[string]string)
+			}
+			stt.NodeKeys[n.Public] = src.StaticNodePool.NodeKeys[n.Public]
 		}
 	}
 }
