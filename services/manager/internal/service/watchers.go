@@ -416,6 +416,10 @@ func (s *Service) publishNodePoolBufferTasks(ctx context.Context, inputManifestN
 		// Decided now, as what the cluster joins nodes with may change before they are prepared.
 		if update := t.Task.GetUpdate(); update.GetTfAddK8SNodes() != nil {
 			built := nodepools.FindByName(buffer[key].GetNodepool().GetName(), update.GetState().GetK8S().GetClusterInfo().GetNodePools())
+			if built == nil {
+				// A nodepool not yet in the cluster is only in the delta of its build.
+				built = update.GetTfAddK8SNodes().GetNew().GetNodepool()
+			}
 			t.Preparation = preparationToJoin(current, built)
 		}
 		rebased = rebased || !proto.Equal(before, t)

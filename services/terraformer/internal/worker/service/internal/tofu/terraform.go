@@ -152,9 +152,16 @@ func (t *Terraform) Destroy() error {
 	return t.runRetried(args)
 }
 
+// PlannedChange is what a plan does to an object: its actions, and the reason
+// OpenTofu gives for them, such as "replace_because_tainted".
+type PlannedChange struct {
+	Actions []string
+	Reason  string
+}
+
 // Plan creates an execution plan saved to planFile inside the [Terraform.Directory]
-// and returns the planned actions of each object, see [plannedActions].
-func (t *Terraform) Plan(planFile string) (map[string][]string, error) {
+// and returns the planned change of each object, see [plannedChanges].
+func (t *Terraform) Plan(planFile string) (map[string]PlannedChange, error) {
 	if err := t.SpawnProcessLimit.Acquire(context.Background(), 1); err != nil {
 		return nil, fmt.Errorf("failed to prepare tofu plan process: %w", err)
 	}
@@ -184,21 +191,22 @@ func (t *Terraform) Plan(planFile string) (map[string][]string, error) {
 		return nil, fmt.Errorf("failed to read plan %s: %w", planFile, err)
 	}
 
-	changes, err := plannedActions(out)
+	changes, err := plannedChanges(out)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse plan %s: %w", planFile, err)
 	}
 	return changes, nil
 }
 
-// plannedActions returns the actions of each object the JSON plan changes, keyed by its resource
+// plannedChanges returns the change of each object the JSON plan changes, keyed by its resource
 // address, followed by the deposed key for a deposed object, which shares the address.
-func plannedActions(jsonPlan []byte) (map[string][]string, error) {
+func plannedChanges(jsonPlan []byte) (map[string]PlannedChange, error) {
 	var plan struct {
 		ResourceChanges []struct {
-			Address string `json:"address"`
-			Deposed string `json:"deposed"`
-			Change  struct {
+			Address      string `json:"address"`
+			Deposed      string `json:"deposed"`
+			ActionReason string `json:"action_reason"`
+			Change       struct {
 				Actions []string `json:"actions"`
 			} `json:"change"`
 		} `json:"resource_changes"`
@@ -207,13 +215,13 @@ func plannedActions(jsonPlan []byte) (map[string][]string, error) {
 		return nil, err
 	}
 
-	changes := make(map[string][]string, len(plan.ResourceChanges))
+	changes := make(map[string]PlannedChange, len(plan.ResourceChanges))
 	for _, rc := range plan.ResourceChanges {
 		object := rc.Address
 		if rc.Deposed != "" {
 			object = fmt.Sprintf("%s (deposed %s)", rc.Address, rc.Deposed)
 		}
-		changes[object] = rc.Change.Actions
+		changes[object] = PlannedChange{Actions: rc.Change.Actions, Reason: rc.ActionReason}
 	}
 	return changes, nil
 }

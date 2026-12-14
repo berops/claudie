@@ -356,7 +356,8 @@ func (c *ClusterBuilder) ReconcileCommon() (extofu.NetworkingOutput, error) {
 // IDs of the resources used by the nodepools, as deletions only remove resources
 // no longer rendered for any of the nodepools. A replacement changes the ID of
 // a resource that existing nodepools may still reference, which would require
-// them to be reconciled again.
+// them to be reconciled again. An object left tainted by a failed create is
+// replaced, as no nodepool was built against it.
 func (c *ClusterBuilder) ReconcileCommonNoReplace() (extofu.NetworkingOutput, error) {
 	tofu := tofu.Terraform{
 		Directory: c.inner.networkingDir,
@@ -385,8 +386,9 @@ func (c *ClusterBuilder) ReconcileCommonNoReplace() (extofu.NetworkingOutput, er
 		return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
 	}
 
-	for address, actions := range changes {
-		if slices.Contains(actions, "delete") && slices.Contains(actions, "create") {
+	for address, change := range changes {
+		replaces := slices.Contains(change.Actions, "delete") && slices.Contains(change.Actions, "create")
+		if replaces && change.Reason != "replace_because_tainted" {
 			return extofu.NetworkingOutput{}, fmt.Errorf(
 				"%w: plan would replace %s, replacing existing common infrastructure is not allowed when adding nodepools",
 				ErrTofuCommonInfrastructure, address,

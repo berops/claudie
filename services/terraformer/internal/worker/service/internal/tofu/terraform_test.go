@@ -21,12 +21,29 @@ func TestPlannedActionsOfADeposedObjectKeepTheReplacementOfTheCurrentOne(t *test
 	}
 }
 
+// planReplacingATaintedResource is the resource_changes OpenTofu plans for an object left tainted by a failed create.
+const planReplacingATaintedResource = `{"resource_changes": [
+	{"address": "terraform_data.net", "action_reason": "replace_because_tainted", "change": {"actions": ["delete", "create"]}}
+]}`
+
+func TestPlannedChangeOfATaintedObjectKeepsTheReasonOfTheReplacement(t *testing.T) {
+	if got, want := changeOf(t, planReplacingATaintedResource, "terraform_data.net").Reason, "replace_because_tainted"; got != want {
+		t.Fatalf("reason of the change of terraform_data.net = %q, want %q", got, want)
+	}
+}
+
 // actionsOf returns the actions the JSON plan has for the object.
 func actionsOf(t *testing.T, jsonPlan, object string) []string {
 	t.Helper()
-	changes, err := plannedActions([]byte(jsonPlan))
+	return changeOf(t, jsonPlan, object).Actions
+}
+
+// changeOf returns the change the JSON plan has for the object.
+func changeOf(t *testing.T, jsonPlan, object string) PlannedChange {
+	t.Helper()
+	changes, err := plannedChanges([]byte(jsonPlan))
 	if err != nil {
-		t.Fatalf("planned actions: %v", err)
+		t.Fatalf("planned changes: %v", err)
 	}
 	return changes[object]
 }
