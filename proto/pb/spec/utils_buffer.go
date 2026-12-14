@@ -171,6 +171,8 @@ func (task *TaskEvent) ChangedNodePools() NodePoolChanges {
 				if del := update.GetDeleteLoadBalancer(); del != nil {
 					c.clusters[del.Handle] = true
 				}
+				// The moves only change the autoscaler config. Applying the VMs of the nodepool would recreate
+				// those a failed buffer destroy removed, as they are still rendered from its Destroyable nodes.
 				mark(k8sID, update.GetTfMoveNodePoolToAutoscaled().GetNodepool())
 				mark(k8sID, update.GetTfMoveNodePoolFromAutoscaled().GetNodepool())
 			case StageTerraformer_API_PORT_ON_KUBERNETES:

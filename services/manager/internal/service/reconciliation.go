@@ -510,7 +510,8 @@ Failed to extract state from failed 'InFlight' state: %v
 						}
 					}
 
-					// The refresh waits for the buffer, so it is not counted towards while the buffer works.
+					// Not counted down while the buffer works: a refresh held behind a buffer task would run the moment
+					// that task fails, recreating the VMs it already destroyed, before the buffer retries it.
 					if slices.ContainsFunc(slices.Collect(maps.Values(state.WarmNodePoolBuffer)), (*spec.InfraNodePool).TaskInProgress) {
 						break event_switch
 					}
