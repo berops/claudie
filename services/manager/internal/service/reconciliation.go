@@ -460,11 +460,10 @@ Failed to extract state from failed 'InFlight' state: %v
 				} else {
 					// There was no InFlight state and also no task to be scheduled
 					// decrement ticks and check whether a refresh of the infrastructure
-					// should be issued, unless the buffer still builds added nodes.
+					// should be issued, unless the buffer works on a task.
 					clusterResult[cluster] = NotReady
-					buildingAddedNodes := buildsAddedNodes(diff)
 
-					if !buildingAddedNodes {
+					if !buildsAddedNodes(diff) {
 						// Current state matches the desired state, earlier failures to add nodes were reconciled.
 						clear(state.GetCounters().GetK8SNodePoolConsecutiveAddNodesFailures())
 						clear(state.GetCounters().GetLbNodePoolConsecutiveAddNodesFailures())
@@ -511,7 +510,8 @@ Failed to extract state from failed 'InFlight' state: %v
 						}
 					}
 
-					if buildingAddedNodes {
+					// The refresh waits for the buffer, so it is not counted towards while the buffer works.
+					if slices.ContainsFunc(slices.Collect(maps.Values(state.WarmNodePoolBuffer)), (*spec.InfraNodePool).TaskInProgress) {
 						break event_switch
 					}
 
