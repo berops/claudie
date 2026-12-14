@@ -26,7 +26,7 @@ func (s *Service) Handler(msg jetstream.Msg) {
 	handler := func() {
 		stores := Stores{
 			store: s.store,
-			wake:  s.wakePending,
+			wake:  s.wake.add,
 		}
 		handlerInner(
 			AckWait,

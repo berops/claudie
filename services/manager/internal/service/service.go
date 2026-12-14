@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -78,8 +79,39 @@ type Service struct {
 
 	done chan struct{}
 
-	// wake asks the Pending watcher to run before its next tick.
-	wake chan struct{}
+	// wake asks the Pending watcher to reconcile manifests before its next tick.
+	wake *pendingWakes
+}
+
+// pendingWakesCapacity is how many wakes wait for the Pending watcher before further ones are
+// dropped, leaving their manifests to the next tick.
+const pendingWakesCapacity = 64
+
+// pendingWakes queues the manifests woken before the Pending watcher runs again.
+type pendingWakes struct {
+	names chan string
+}
+
+// add asks the Pending watcher to reconcile the manifest soon.
+func (w *pendingWakes) add(name string) {
+	select {
+	case w.names <- name:
+	default:
+	}
+}
+
+// takeWith returns the sorted names of the first woken manifest and of those queued after it.
+func (w *pendingWakes) takeWith(first string) []string {
+	names := []string{first}
+	for {
+		select {
+		case name := <-w.names:
+			names = append(names, name)
+		default:
+			slices.Sort(names)
+			return slices.Compact(names)
+		}
+	}
 }
 
 func New(ctx context.Context, opts ...grpc.ServerOption) (*Service, error) {
@@ -145,7 +177,7 @@ func New(ctx context.Context, opts ...grpc.ServerOption) (*Service, error) {
 		server:    &gserver,
 		nts:       &natsconsumer,
 		done:      make(chan struct{}),
-		wake:      make(chan struct{}, 1),
+		wake:      &pendingWakes{names: make(chan string, pendingWakesCapacity)},
 	}
 
 	pb.RegisterManagerServiceServer(s.server.server, s)
@@ -202,42 +234,40 @@ func (s *Service) PerformHealthCheckAndUpdateStatus() {
 }
 
 func (s *Service) watchPending() {
-	runOnTickOrWake(s.done, s.wake, PendingTick, PendingMinInterval, func() {
-		if err := s.WatchForPendingDocuments(context.Background()); err != nil {
+	runOnTickOrWake(s.done, s.wake, PendingTick, PendingMinInterval, func(woken []string) {
+		if err := s.WatchForPendingDocuments(context.Background(), woken...); err != nil {
 			log.Err(err).Msg("Watch for pending documents failed")
 		}
 	})
 	log.Info().Msg("Exited worker loop running WatchForPendingDocuments")
 }
 
-// wakePending asks the Pending watcher to run soon. Requests made while one is pending
-// collapse into one.
-func (s *Service) wakePending() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
-}
-
-// runOnTickOrWake runs run every tick, or sooner when woken, leaving at least minInterval
-// between two runs, until done is closed.
-func runOnTickOrWake(done, wake <-chan struct{}, tick, minInterval time.Duration, run func()) {
+// runOnTickOrWake runs run for every manifest each tick, or sooner for the woken manifests,
+// leaving at least minInterval between two runs, until done is closed.
+func runOnTickOrWake(done <-chan struct{}, wakes *pendingWakes, tick, minInterval time.Duration, run func(woken []string)) {
 	timer := time.NewTimer(tick)
 	defer timer.Stop()
 	for {
+		var woken []string
+		ticked := false
 		select {
 		case <-done:
 			return
 		case <-timer.C:
-		case <-wake:
+			ticked = true
+		case name := <-wakes.names:
+			woken = wakes.takeWith(name)
 		}
-		run()
+		run(woken)
 		select {
 		case <-done:
 			return
 		case <-time.After(minInterval):
 		}
-		timer.Reset(tick)
+		// A woken run leaves the tick running, so wakes never postpone the run for every manifest.
+		if ticked {
+			timer.Reset(tick)
+		}
 	}
 }
 

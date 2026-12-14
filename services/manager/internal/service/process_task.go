@@ -34,7 +34,7 @@ type (
 
 	Stores struct {
 		store store.Store
-		wake  func()
+		wake  func(name string)
 	}
 )
 
@@ -284,7 +284,7 @@ func processNodePoolBufferTask(
 	}
 	// A task waiting for the buffer keeps its manifest in Pending.
 	if im.Manifest.State == manifest.Pending.String() {
-		stores.wakePending()
+		stores.wakePending(im.Name)
 	}
 	return true
 }
@@ -389,9 +389,9 @@ func completeNodePoolBufferTask(buffer map[string]*spec.InfraNodePool, key strin
 	return nil
 }
 
-func (s Stores) wakePending() {
+func (s Stores) wakePending(name string) {
 	if s.wake != nil {
-		s.wake()
+		s.wake(name)
 	}
 }
 

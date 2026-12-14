@@ -41,7 +41,7 @@ func serviceWithDoneManifest(t *testing.T, applied, edited string) *Service {
 	if err := st.UpdateConfig(ctx, cfg); err != nil {
 		t.Fatalf("move config to Done: %v", err)
 	}
-	return &Service{store: st, wake: make(chan struct{}, 1)}
+	return &Service{store: st, wake: &pendingWakes{names: make(chan string, pendingWakesCapacity)}}
 }
 
 // upsertManifest stores the passed in content as the manifest named "manifest".

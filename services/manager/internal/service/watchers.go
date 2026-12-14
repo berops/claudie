@@ -229,10 +229,14 @@ func (s *Service) WatchForScheduledDocuments(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) WatchForPendingDocuments(ctx context.Context) error {
+// WatchForPendingDocuments reconciles the Pending manifests, only the named ones if any are named.
+func (s *Service) WatchForPendingDocuments(ctx context.Context, only ...string) error {
 	cfgs, err := s.store.ListConfigs(ctx, &store.ListFilter{ManifestState: []string{manifest.Pending.String()}})
 	if err != nil {
 		return err
+	}
+	if len(only) > 0 {
+		cfgs = slices.DeleteFunc(cfgs, func(cfg *store.Config) bool { return !slices.Contains(only, cfg.Name) })
 	}
 
 	for _, cfg := range cfgs {
@@ -353,7 +357,7 @@ func (s *Service) WatchForDoneOrErrorDocuments(ctx context.Context) error {
 			}
 
 			logger.Info().Msgf("Config has been successfully processed and moved to the %q state", manifest.Pending.String())
-			s.wakePending()
+			s.wake.add(idle.Name)
 			continue
 		}
 
