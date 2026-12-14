@@ -99,7 +99,7 @@ var mergeableResultErrors = []*spec.TaskResult_Error{nil, {Kind: spec.TaskResult
 
 func TestRefusedResultFailsTheStage(t *testing.T) {
 	for _, resultErr := range mergeableResultErrors {
-		state := processRefusedResult(t, store.Ansibler, resultErr)
+		state := processRefusedResult(t, store.Ansibler, spec.ErrorLevel_ERROR_FATAL, resultErr)
 		if got := state.State.Status; got != spec.Workflow_ERROR.String() {
 			t.Fatalf("workflow status after refusing to merge a result with error %v = %s, want %s", resultErr, got, spec.Workflow_ERROR)
 		}
@@ -111,7 +111,7 @@ func TestRefusedResultFailsTheStage(t *testing.T) {
 
 func TestRefusedTerraformerResultRetriesTheStage(t *testing.T) {
 	for _, resultErr := range mergeableResultErrors {
-		state := processRefusedResult(t, store.Terraformer, resultErr)
+		state := processRefusedResult(t, store.Terraformer, spec.ErrorLevel_ERROR_FATAL, resultErr)
 		if got := state.State.Status; got != spec.Workflow_WAIT_FOR_PICKUP.String() {
 			t.Fatalf("workflow status after refusing to merge a terraformer result with error %v = %s, want %s", resultErr, got, spec.Workflow_WAIT_FOR_PICKUP)
 		}
@@ -121,9 +121,21 @@ func TestRefusedTerraformerResultRetriesTheStage(t *testing.T) {
 	}
 }
 
-// processRefusedResult processes a result of a stage of the kind, carrying another kubernetes
-// cluster the manager refuses to merge, and returns the stored state of the cluster.
-func processRefusedResult(t *testing.T, kind store.StageKind, resultErr *spec.TaskResult_Error) *store.ClusterState {
+func TestRefusedResultDoesNotAdvanceAWarnStage(t *testing.T) {
+	for _, resultErr := range mergeableResultErrors {
+		state := processRefusedResult(t, store.Ansibler, spec.ErrorLevel_ERROR_WARN, resultErr)
+		if got := state.State.Status; got != spec.Workflow_ERROR.String() {
+			t.Fatalf("workflow status after refusing to merge a result of a WARN stage with error %v = %s, want %s", resultErr, got, spec.Workflow_ERROR)
+		}
+		if got := state.InFlight.CurrentStage; got != 0 {
+			t.Fatalf("current stage after refusing to merge a result of a WARN stage with error %v = %d, want 0", resultErr, got)
+		}
+	}
+}
+
+// processRefusedResult processes a result of the first stage, of the kind and error level, carrying
+// another kubernetes cluster the manager refuses to merge, and returns the stored state of the cluster.
+func processRefusedResult(t *testing.T, kind store.StageKind, level spec.ErrorLevel, resultErr *spec.TaskResult_Error) *store.ClusterState {
 	t.Helper()
 	ctx := context.Background()
 	current := bufferState(bufferNodePool("work", "work-1"))
@@ -132,7 +144,10 @@ func processRefusedResult(t *testing.T, kind store.StageKind, resultErr *spec.Ta
 	})
 	cluster := storedState(t, current, join)
 	cluster.InFlight.Id = refusedTaskID
-	cluster.InFlight.Pipeline = []store.Stage{{Kind: kind, Description: store.StageDescription{ErrorLevel: spec.ErrorLevel_ERROR_FATAL.String()}}}
+	cluster.InFlight.Pipeline = []store.Stage{
+		{Kind: kind, Description: store.StageDescription{ErrorLevel: level.String()}},
+		{Kind: store.Kuber, Description: store.StageDescription{ErrorLevel: spec.ErrorLevel_ERROR_FATAL.String()}},
+	}
 	cluster.State = store.Workflow{Status: spec.Workflow_IN_PROGRESS.String()}
 
 	st := storeWithCluster(t, cluster)

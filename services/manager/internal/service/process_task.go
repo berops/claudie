@@ -105,6 +105,7 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) (acknowledge boo
 		return
 	}
 
+	refused := false
 	if work.Result.Error == nil {
 		if err := propagateResult(logger, cluster, work.Result); err != nil {
 			if work.Stage == store.Terraformer {
@@ -117,6 +118,7 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) (acknowledge boo
 				return
 			}
 			// Running a non-terraformer stage again would most likely return the same result.
+			refused = true
 			work.Result.Error = &spec.TaskResult_Error{
 				Kind:        spec.TaskResult_Error_FATAL,
 				Description: fmt.Sprintf("refused to merge the result of the stage: %v", err),
@@ -125,7 +127,7 @@ func ProcessTask(ctx context.Context, stores Stores, work Work) (acknowledge boo
 	}
 
 	if err := work.Result.Error; err != nil {
-		acknowledge = processTaskWithError(ctx, logger, im, stores, work)
+		acknowledge = processTaskWithError(ctx, logger, im, stores, work, refused)
 		if acknowledge {
 			metrics.NatsMsgsAcknowledged.Inc()
 			metrics.TasksFinishedErr.Inc()
@@ -401,6 +403,7 @@ func processTaskWithError(
 	im *store.Config,
 	stores Stores,
 	work Work,
+	refused bool,
 ) (acknowledge bool) {
 	logger.
 		Error().
@@ -449,11 +452,13 @@ func processTaskWithError(
 			if work.Stage == store.Terraformer {
 				return retryRefusedStage(ctx, logger, im, cluster, stores, err)
 			}
+			refused = true
 			cluster.State.Description += "\n" + fmt.Sprintf("refused to merge the result of the stage: %v", err)
 		}
 	}
 
-	if isStageWarn {
+	// A refused result stops the task even on a WARN stage, as advancing would commit a state without its changes.
+	if isStageWarn && !refused {
 		if err := advanceToNextStage(logger, cluster); err != nil {
 			// Parsing of the database representation shouldn't fail, there has to
 			// be some kind of malformed or corrupted data, thus don't acknowledge the
