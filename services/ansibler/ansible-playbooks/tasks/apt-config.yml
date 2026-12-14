@@ -28,6 +28,11 @@
       DPkg::Lock::Timeout "600";
       // No package description translations on `apt-get update`.
       Acquire::Languages "none";
+      // Fail fast on a mirror that accepts connections but never replies (defaults: 30s, 3 retries).
+      // apt sends each request twice before a try fails (hardcoded FailCounter), so one try waits 2 x timeout.
+      Acquire::http::Timeout "15";
+      Acquire::https::Timeout "15";
+      Acquire::Retries "1";
     apt_hooks_to_remove:
       - /etc/apt/apt.conf.d/99update-notifier
       - /etc/apt/apt.conf.d/50command-not-found

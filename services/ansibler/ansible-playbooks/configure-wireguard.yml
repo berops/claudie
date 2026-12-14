@@ -9,6 +9,9 @@
     wg_interface_name: "wg0"
     mtu_size: 1380
   any_errors_fatal: true
+  module_defaults:
+    ansible.builtin.apt:
+      update_cache_retries: 1
   # Run by the INSTALL_VPN stage (task_install_vpn.go) on all nodes.
   tasks:
     - name: Wait 100 seconds for target connection to become reachable/usable
@@ -32,8 +35,9 @@
               - wireguard
             state: present
             update_cache: true
-          timeout: 480
-          retries: 2
+            lock_timeout: 180
+          timeout: 360
+          retries: 1
           delay: 10
           register: wg_install
           until: wg_install is not failed

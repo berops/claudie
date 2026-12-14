@@ -1,10 +1,13 @@
 ---
 - hosts: {{ .LoadBalancer }}
   gather_facts: true
-  gather_subset: 
+  gather_subset:
     - distribution
     - distribution_release
   become: yes
+  module_defaults:
+    ansible.builtin.apt:
+      update_cache_retries: 1
   tasks:
     - name: update node limits
       include_tasks: ../../../ansible-playbooks/roles/node-prereq/tasks/configure-node-limits.yml

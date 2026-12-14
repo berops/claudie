@@ -24,6 +24,9 @@
   gather_subset:
     - distribution
     - distribution_release
+  module_defaults:
+    ansible.builtin.apt:
+      update_cache_retries: 1
   tasks:
     - name: Install docker
       ansible.builtin.import_tasks: tasks/install-docker.yml

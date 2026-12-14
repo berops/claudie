@@ -3,13 +3,17 @@
 # then apt fails until dpkg is repaired. The packages stay held (roles/node-prereq).
 
 - name: Upgrade the packages
+  module_defaults:
+    ansible.builtin.apt:
+      update_cache_retries: 1
   block:
     - name: Upgrade {{ upgrade_packages | join(', ') }}
       ansible.builtin.apt:
         name: "{{ upgrade_packages }}"
         update_cache: true
         allow_change_held_packages: true
-        lock_timeout: 600
+        lock_timeout: 300
+      timeout: 600
   rescue:
     - name: Repair interrupted dpkg
       ansible.builtin.import_role:
@@ -21,4 +25,5 @@
         name: "{{ upgrade_packages }}"
         update_cache: true
         allow_change_held_packages: true
-        lock_timeout: 600
+        lock_timeout: 300
+      timeout: 600

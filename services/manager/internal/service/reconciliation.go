@@ -312,6 +312,9 @@ Failed to extract state from failed 'InFlight' state: %v
 			logger.Debug().Msg("Health checking current state")
 
 			hc := healthCheck(logger, current)
+			if lastTask != nil || len(state.Counters.NodeSSHUnreachableSince) > 0 {
+				markSSHUnreachableNodes(logger, state.Counters, hc)
+			}
 			diffOf := Diff
 			if lastTask != nil {
 				diffOf = rollbackDiff
