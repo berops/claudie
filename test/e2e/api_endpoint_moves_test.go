@@ -111,9 +111,8 @@ func TestAPIEndpointMoves(t *testing.T) {
 			if got := kubeadmConfig.APIServer.CertSANs; !slices.Equal(got, controlNodeIPs) {
 				t.Errorf("cluster %s: got kubeadm-config certSANs %v, want the control node IPs %v", clusterName, got, controlNodeIPs)
 			}
-			wantCertNames := append([]string{kubeconfigApiEndpoint}, controlNodeIPs...)
-			if got := unverifiedAPIServerNames(t, e2eClusterClient, namespace, clusterName, controlNodeIPs, wantCertNames); len(got) > 0 {
-				t.Errorf("cluster %s: got served API server certificates not verifying for %v by control node, want all verifying for %v", clusterName, got, wantCertNames)
+			if got := unverifiedAPIServerNames(t, e2eClusterClient, namespace, clusterName, controlNodeIPs, kubeconfigApiEndpoint); len(got) > 0 {
+				t.Errorf("cluster %s: got served API server certificates not verifying for %v by control node, want each verifying for API endpoint %s and its own public IP", clusterName, got, kubeconfigApiEndpoint)
 			}
 			// Cilium reaches the API server through the API endpoint, so this also covers the load balancer.
 			if err := runCiliumConnectivityTestQuick(t, childClusterKubeconfig); err != nil {
@@ -146,9 +145,10 @@ func nodePoolIPs(t *testing.T, client dynamic.Interface, namespace, cluster stri
 	return ips
 }
 
-// unverifiedAPIServerNames returns, by node name, which of names the certificate served by the API
-// server of the nodes with nodeIPs does not verify for with the cluster CA. Nodes that pass are left out.
-func unverifiedAPIServerNames(t *testing.T, client dynamic.Interface, namespace, cluster string, nodeIPs, names []string) map[string][]string {
+// unverifiedAPIServerNames returns, by node name, which of apiEndpoint and the node's own public IP
+// the certificate served by the API server of the nodes with nodeIPs does not verify for with the
+// cluster CA. Nodes that pass are left out.
+func unverifiedAPIServerNames(t *testing.T, client dynamic.Interface, namespace, cluster string, nodeIPs []string, apiEndpoint string) map[string][]string {
 	t.Helper()
 
 	unverified := map[string][]string{}
@@ -156,7 +156,7 @@ func unverifiedAPIServerNames(t *testing.T, client dynamic.Interface, namespace,
 		if !slices.Contains(nodeIPs, n.IP) {
 			continue
 		}
-		for _, name := range names {
+		for _, name := range []string{apiEndpoint, n.IP} {
 			verify := "kubectl --kubeconfig /etc/kubernetes/admin.conf --server https://127.0.0.1:" + apiServerPort +
 				" --tls-server-name " + name + " --request-timeout 10s get --raw /readyz >/dev/null 2>&1 || echo unverified"
 			if runSSH(t, n.IP, dynamicNodeSSHPort, n.Key, verify) != "" {

@@ -32,6 +32,13 @@ var rng = generator{
 	g: rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(time.Now().Unix()+1))),
 }
 
+// Seed reseeds the generator of the hashes, making the generated hashes reproducible.
+func Seed(seed uint64) {
+	rng.l.Lock()
+	defer rng.l.Unlock()
+	rng.g = rand.New(rand.NewPCG(seed, seed+1))
+}
+
 func Digest(data string) []byte {
 	digest := sha512.Sum512_256([]byte(data))
 	return digest[:]

@@ -107,6 +107,13 @@ type HealthCheckStatus struct {
 	}
 }
 
+// Health checks of the real infrastructure, replaced by the deterministic simulation of the
+// manager, which has no real infrastructure to check.
+var (
+	healthCheck           = HealthCheck
+	pingLoadBalancerNodes = clusters.PingLoadBalancerNodes
+)
+
 // CheckNodeStatus reads the status across the nodes of the passed in [spec.Clusters] state.
 // For loadbalancers the machines are SSH pinged, if there are any issues with the pinging a
 // non-nil error is returned which can be interpreted as failing to fully determine if a node
@@ -192,7 +199,7 @@ func CheckNodesStatus(logger zerolog.Logger, state *spec.Clusters, hc HealthChec
 			Msg("Api server unreachable, skip health-checking kubernetes nodes")
 	}
 
-	result.UnknownLoadBalancersNodes, err = clusters.PingLoadBalancerNodes(logger, state)
+	result.UnknownLoadBalancersNodes, err = pingLoadBalancerNodes(logger, state)
 	if err != nil {
 		if !errors.Is(err, clusters.ErrUnreachable) {
 			logger.
@@ -208,6 +215,28 @@ func CheckNodesStatus(logger zerolog.Logger, state *spec.Clusters, hc HealthChec
 	}
 
 	return result, nil
+}
+
+// ignoreNodesOfFailedTask removes from the not joined nodes those the failed task added.
+func ignoreNodesOfFailedTask(status UnknownNodeStatus, committed *spec.Clusters) {
+	clusterPrefix := committed.GetK8S().GetClusterInfo().Id() + "-"
+
+	committedNames := make(map[string]bool)
+	for _, np := range committed.GetK8S().GetClusterInfo().GetNodePools() {
+		for _, n := range np.Nodes {
+			committedNames[strings.TrimPrefix(n.Name, clusterPrefix)] = true
+		}
+	}
+
+	addedByFailedTask := func(n NodeDescription) bool { return !committedNames[n.K8sName] }
+	for np, nodes := range status.NotJoinedKubernetesNodes {
+		nodes = slices.DeleteFunc(nodes, addedByFailedTask)
+		if len(nodes) == 0 {
+			delete(status.NotJoinedKubernetesNodes, np)
+			continue
+		}
+		status.NotJoinedKubernetesNodes[np] = nodes
+	}
 }
 
 // HealthCheck performs healthcheck across the kubernetes cluster of the passed in [spec.Clusters] state.

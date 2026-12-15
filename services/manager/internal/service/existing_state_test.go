@@ -911,7 +911,7 @@ func Test_fillDynamicNodes(t *testing.T) {
 	cd := desired.GetDynamicNodePool().Count
 
 	desired.GetDynamicNodePool().Count += 2
-	PopulateDynamicNodes("id1", desired)
+	PopulateDynamicNodes("id1", desired, nil)
 
 	assert.NotEqual(t, len(desired.Nodes), c)
 	assert.Equal(t, len(desired.Nodes), c+2)

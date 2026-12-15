@@ -1,0 +1,18 @@
+---
+# Prepares the nodes of the kubernetes cluster a task of the warm nodepool buffer built, before
+# an InFlight task joins them. Run by the ansibler on the PREPARE_NODES stage, see task_prepare_nodes.go.
+
+- name: Configure apt on the new nodes
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Wait 100 seconds for target connection to become reachable/usable
+      ansible.builtin.wait_for_connection:
+        timeout: 100
+
+    - name: Configure apt (defer upgrades and disable hooks)
+      ansible.builtin.import_tasks: tasks/apt-config.yml
+
+- name: Install the node requirements on the new nodes
+  ansible.builtin.import_playbook: node-setup.yml

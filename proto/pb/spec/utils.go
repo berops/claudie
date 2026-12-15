@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"google.golang.org/protobuf/proto"
 )
 
 // ErrCloudflareAPIForbidden is returned when the response to the endpoint of cloudflare returns code 403,
@@ -24,6 +25,32 @@ func (c *ClusterInfo) Id() string {
 		return ""
 	}
 	return fmt.Sprintf("%s-%s", c.Name, c.Hash)
+}
+
+// ClusterIDs returns the ids of the kubernetes cluster and of its loadbalancers.
+func (c *Clusters) ClusterIDs() []string {
+	ids := []string{c.GetK8S().GetClusterInfo().Id()}
+	for _, lb := range c.GetLoadBalancers().GetClusters() {
+		ids = append(ids, lb.ClusterInfo.Id())
+	}
+	return ids
+}
+
+// NodePoolsForCluster returns a pointer to the nodepools of the kubernetes cluster or of the
+// loadbalancer with the passed in id, or nil if there is no such cluster.
+func (c *Clusters) NodePoolsForCluster(id string) *[]*NodePool {
+	if c.GetK8S() == nil {
+		return nil
+	}
+	if c.K8S.ClusterInfo.Id() == id {
+		return &c.K8S.ClusterInfo.NodePools
+	}
+	for _, lb := range c.GetLoadBalancers().GetClusters() {
+		if lb.ClusterInfo.Id() == id {
+			return &lb.ClusterInfo.NodePools
+		}
+	}
+	return nil
 }
 
 // HasApiRole checks whether the LB has a role with port 6443.
@@ -365,6 +392,17 @@ func (r *TemplateRepository) TemplatesPath(additionalSegments ...string) string 
 
 // Returns the URL with the HTTPS protocol.
 func (r *TemplateRepository) HttpsUrl() string { return "https://" + r.Endpoint.Url }
+
+// EqualInfra returns whether the dynamic nodepools build the same machines.
+func (n *NodePool) EqualInfra(other *NodePool) bool {
+	a, b := n.GetDynamicNodePool(), other.GetDynamicNodePool()
+	return a.GetServerType() == b.GetServerType() &&
+		a.GetImage() == b.GetImage() &&
+		a.GetStorageDiskSize() == b.GetStorageDiskSize() &&
+		a.GetZone() == b.GetZone() &&
+		a.GetSpot() == b.GetSpot() &&
+		proto.Equal(a.GetMachineSpec(), b.GetMachineSpec())
+}
 
 func (n *NodePool) Zone() string {
 	var sn string

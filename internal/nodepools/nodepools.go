@@ -50,11 +50,6 @@ func NodeSSHUsername(n *spec.Node) string {
 	return u
 }
 
-type RegionNetwork struct {
-	Region          string
-	ExternalNetwork string
-}
-
 func DeleteByName(nodepools []*spec.NodePool, name string) []*spec.NodePool {
 	for i, np := range nodepools {
 		if np.Name == name {
@@ -123,53 +118,6 @@ func AppendDynamicNodes(dst *spec.NodePool, nodes []*spec.Node) {
 
 	dst.Nodes = append(dst.Nodes, nodes...)
 	dyn.Count += int32(len(nodes))
-}
-
-// Behaves exactly the same as [PartialCopyWithNodeFilter] just that the
-// passed in nodes are excluded from ones in the nodepool if present.
-func PartialCopyWithNodeExclusion(np *spec.NodePool, nodes []string) *spec.NodePool {
-	cp := &spec.NodePool{
-		Type:             nil,
-		Name:             np.Name,
-		Nodes:            []*spec.Node{},
-		IsControl:        np.IsControl,
-		Labels:           np.Labels,
-		Taints:           np.Taints,
-		Annotations:      np.Annotations,
-		SshPort:          np.SshPort,
-		ContainerdConfig: np.ContainerdConfig,
-	}
-
-	for _, n := range np.Nodes {
-		if !slices.Contains(nodes, n.Name) {
-			cp.Nodes = append(cp.Nodes, n)
-		}
-	}
-
-	// To avoid issues with possible node counts, deep clone the node type itself.
-	switch typ := np.Type.(type) {
-	case *spec.NodePool_DynamicNodePool:
-		d := proto.Clone(typ.DynamicNodePool).(*spec.DynamicNodePool)
-		d.Count = int32(len(cp.Nodes))
-		cp.Type = &spec.NodePool_DynamicNodePool{
-			DynamicNodePool: d,
-		}
-	case *spec.NodePool_StaticNodePool:
-		s := proto.Clone(typ.StaticNodePool).(*spec.StaticNodePool)
-		if s.NodeKeys == nil {
-			s.NodeKeys = make(map[string]string)
-		} else {
-			clear(s.NodeKeys)
-		}
-		for _, n := range cp.Nodes {
-			s.NodeKeys[n.Public] = np.GetStaticNodePool().NodeKeys[n.Public]
-		}
-		cp.Type = &spec.NodePool_StaticNodePool{
-			StaticNodePool: s,
-		}
-	}
-
-	return cp
 }
 
 // For each node in the nodepool that is found inside the passed in
@@ -296,7 +244,12 @@ func CopyNodes(dst, src *spec.NodePool, nodes []string) {
 		case *spec.NodePool_DynamicNodePool:
 			dst.GetDynamicNodePool().Count += 1
 		case *spec.NodePool_StaticNodePool:
-			dst.GetStaticNodePool().NodeKeys[n.Public] = src.StaticNodePool.NodeKeys[n.Public]
+			stt := dst.GetStaticNodePool()
+			// A static nodepool without nodes has no keys once cloned or decoded.
+			if stt.NodeKeys == nil {
+				stt.NodeKeys = make(map[string]string)
+			}
+			stt.NodeKeys[n.Public] = src.StaticNodePool.NodeKeys[n.Public]
 		}
 	}
 }
@@ -399,29 +352,6 @@ func FindByName(nodePoolName string, nodePools []*spec.NodePool) *spec.NodePool 
 	return nil
 }
 
-// ExtractRegions will return a list of all regions used in list of nodepools
-func ExtractRegions(nodepools []*spec.DynamicNodePool) []string {
-	// create a set of region
-	set := make(map[string]struct{})
-	for _, nodepool := range nodepools {
-		set[nodepool.Region] = struct{}{}
-	}
-	return slices.Collect(maps.Keys(set))
-}
-
-// ExtractRegionNetwork will return a unique list of all regions with networks used in list of nodepools
-func ExtractRegionNetwork(nodepools []*spec.DynamicNodePool) []RegionNetwork {
-	set := make(map[RegionNetwork]struct{})
-	for _, nodepool := range nodepools {
-		key := RegionNetwork{
-			Region:          nodepool.Region,
-			ExternalNetwork: nodepool.ExternalNetworkName,
-		}
-		set[key] = struct{}{}
-	}
-	return slices.Collect(maps.Keys(set))
-}
-
 // ExtractDynamic returns slice of dynamic node pools.
 func ExtractDynamic(nodepools []*spec.NodePool) []*spec.DynamicNodePool {
 	dnps := make([]*spec.DynamicNodePool, 0, len(nodepools))
@@ -467,6 +397,51 @@ func Dynamic(nodepools []*spec.NodePool) []*spec.NodePool {
 		}
 	}
 	return dynamic
+}
+
+// WithBuffered returns the nodepools with the nodes of the buffered nodepools of the same name
+// added, followed by the buffered nodepools of no such name, for rendering them. The returned
+// nodepools share their own nodes with the passed in ones.
+func WithBuffered(nodepools, buffered []*spec.NodePool) []*spec.NodePool {
+	if len(buffered) == 0 {
+		return nodepools
+	}
+	out := make([]*spec.NodePool, 0, len(nodepools))
+	for _, np := range nodepools {
+		var extra []*spec.Node
+		for _, r := range buffered {
+			if r.Name != np.Name {
+				continue
+			}
+			for _, n := range r.Nodes {
+				if !slices.ContainsFunc(np.Nodes, func(o *spec.Node) bool { return o.Name == n.Name }) {
+					extra = append(extra, n)
+				}
+			}
+		}
+		if len(extra) == 0 {
+			out = append(out, np)
+			continue
+		}
+		merged := cloneWithoutNodes(np)
+		merged.Nodes = append(slices.Clone(np.Nodes), extra...)
+		out = append(out, merged)
+	}
+	for _, r := range buffered {
+		if FindByName(r.Name, nodepools) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// FromBuffer returns the nodepools of the entries of the warm nodepool buffer.
+func FromBuffer(buffer map[string]*spec.InfraNodePool) []*spec.NodePool {
+	out := make([]*spec.NodePool, 0, len(buffer))
+	for _, e := range buffer {
+		out = append(out, e.Nodepool)
+	}
+	return out
 }
 
 // Static returns every static nodepool.
@@ -628,4 +603,62 @@ func PublicEndpoints(nodepools []*spec.NodePool) []string {
 	}
 
 	return ips
+}
+
+// WithoutNodes returns a copy of the nodepool without its nodes, with the count of a dynamic
+// nodepool set to 0 and the node keys of a static nodepool removed.
+func WithoutNodes(np *spec.NodePool) *spec.NodePool {
+	out := cloneWithoutNodes(np)
+	switch t := out.GetType().(type) {
+	case *spec.NodePool_DynamicNodePool:
+		t.DynamicNodePool.Count = 0
+	case *spec.NodePool_StaticNodePool:
+		clear(t.StaticNodePool.NodeKeys)
+	}
+	return out
+}
+
+// cloneWithoutNodes returns a deep copy of the nodepool with no nodes, so its nodes are never copied.
+func cloneWithoutNodes(np *spec.NodePool) *spec.NodePool {
+	nodes := np.Nodes
+	np.Nodes = nil
+	out := proto.Clone(np).(*spec.NodePool)
+	np.Nodes = nodes
+	return out
+}
+
+// NodeNames returns the names of the nodes.
+func NodeNames(nodes []*spec.Node) []string {
+	out := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, n.Name)
+	}
+	return out
+}
+
+// CloneNodes returns a deep copy of the nodes.
+func CloneNodes(nodes []*spec.Node) []*spec.Node {
+	out := make([]*spec.Node, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, proto.Clone(n).(*spec.Node))
+	}
+	return out
+}
+
+// KeepNodes keeps only the nodes of the nodepool with a name in names, sets the count of a
+// dynamic nodepool to the number of nodes kept and removes the keys of the other nodes of a
+// static nodepool.
+func KeepNodes(np *spec.NodePool, names []string) {
+	np.Nodes = slices.DeleteFunc(np.Nodes, func(n *spec.Node) bool {
+		if slices.Contains(names, n.Name) {
+			return false
+		}
+		if s := np.GetStaticNodePool(); s != nil {
+			delete(s.NodeKeys, n.Public)
+		}
+		return true
+	})
+	if dyn := np.GetDynamicNodePool(); dyn != nil {
+		dyn.Count = int32(len(np.Nodes))
+	}
 }

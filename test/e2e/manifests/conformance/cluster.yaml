@@ -1,7 +1,7 @@
 # Cluster architecture
 #
 # One Kubernetes cluster "conformance-test-cluster" spanning all 7 provider types.
-# Kubernetes 1.36.0, network 192.168.2.0/24, installation proxy "on".
+# Kubernetes 1.36.0, network 192.168.2.0/24, installation proxy "off".
 # Every provider except Exoscale contributes one control plane node and one compute node.
 # A Hetzner load balancer "conformance-apiserver-lb" fronts all control plane nodes on 6443,
 # with an A record created in the claudie.org zone via hetzner-1.
@@ -281,7 +281,7 @@ spec:
         version: "1.36.7"
         network: 192.168.2.0/24
         installationProxy:
-          mode: "on"
+          mode: "off"
         pools:
           control:
             - htz-ctrl-nodes
