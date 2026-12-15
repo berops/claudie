@@ -211,7 +211,7 @@ func TestPruneConsecutiveAddNodesFailuresRemovesNodePoolsMissingFromCurrentState
 		},
 	}
 
-	if pruned := pruneConsecutiveAddNodesFailures(counters, prunedCountersState()); !pruned {
+	if pruned := pruneConsecutiveAddNodesFailures(counters, prunedCountersState(), nil); !pruned {
 		t.Errorf("pruneConsecutiveAddNodesFailures() = %v, want true when entries are removed", pruned)
 	}
 	if got, want := counters.K8SNodePoolConsecutiveAddNodesFailures, map[string]int64{"np": 2}; !maps.Equal(got, want) {
@@ -228,13 +228,37 @@ func TestPruneConsecutiveAddNodesFailuresReportsNoChangeWhenAllPresent(t *testin
 		LbNodePoolConsecutiveAddNodesFailures:  map[string]int64{LBNodePoolCounterKey("lb-abc", "lb-np"): 3},
 	}
 
-	if pruned := pruneConsecutiveAddNodesFailures(counters, prunedCountersState()); pruned {
+	if pruned := pruneConsecutiveAddNodesFailures(counters, prunedCountersState(), nil); pruned {
 		t.Errorf("pruneConsecutiveAddNodesFailures() = %v, want false when every nodepool is present", pruned)
 	}
 }
 
+func TestPruneConsecutiveAddNodesFailuresKeepsNodePoolsBeingAdded(t *testing.T) {
+	state := prunedCountersState()
+	buffer := map[string]*spec.InfraNodePool{
+		"new-np":    {ClusterId: state.K8S.ClusterInfo.Id(), Nodepool: namedNodePool("new-np", true), Phase: phaseCovered},
+		"new-lb-np": {ClusterId: "lb-abc", Nodepool: namedNodePool("new-lb-np", false), Phase: phaseRegistering},
+	}
+	counters := &spec.Counters{
+		K8SNodePoolConsecutiveAddNodesFailures: map[string]int64{"new-np": 1, "removed-np": 1},
+		LbNodePoolConsecutiveAddNodesFailures: map[string]int64{
+			LBNodePoolCounterKey("lb-abc", "new-lb-np"):  1,
+			LBNodePoolCounterKey("lb-abc", "removed-np"): 1,
+		},
+	}
+
+	pruneConsecutiveAddNodesFailures(counters, state, buffer)
+
+	if got, want := counters.K8SNodePoolConsecutiveAddNodesFailures, map[string]int64{"new-np": 1}; !maps.Equal(got, want) {
+		t.Errorf("K8SNodePoolConsecutiveAddNodesFailures after prune = %v, want %v", got, want)
+	}
+	if got, want := counters.LbNodePoolConsecutiveAddNodesFailures, map[string]int64{"lb-abc/new-lb-np": 1}; !maps.Equal(got, want) {
+		t.Errorf("LbNodePoolConsecutiveAddNodesFailures after prune = %v, want %v", got, want)
+	}
+}
+
 func TestPruneConsecutiveAddNodesFailuresHandlesNilCounters(t *testing.T) {
-	if pruned := pruneConsecutiveAddNodesFailures(nil, nil); pruned {
-		t.Errorf("pruneConsecutiveAddNodesFailures(nil, nil) = %v, want false", pruned)
+	if pruned := pruneConsecutiveAddNodesFailures(nil, nil, nil); pruned {
+		t.Errorf("pruneConsecutiveAddNodesFailures(nil, nil, nil) = %v, want false", pruned)
 	}
 }

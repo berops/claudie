@@ -228,7 +228,7 @@ func reconciliate(pending *spec.Config, desiredStates map[string]*spec.Clusters)
 					}
 				}
 
-				if pruneConsecutiveAddNodesFailures(state.GetCounters(), current) {
+				if pruneConsecutiveAddNodesFailures(state.GetCounters(), current, state.WarmNodePoolBuffer) {
 					clusterResult[cluster] = NotReady
 				}
 
@@ -856,10 +856,13 @@ func buildsAddedNodes(diff DiffResult) bool {
 }
 
 // pruneConsecutiveAddNodesFailures removes the consecutive add nodes failures of nodepools
-// that are no longer present in the current state, reporting whether any were removed.
-func pruneConsecutiveAddNodesFailures(counters *spec.Counters, current *spec.Clusters) bool {
+// that are neither in the current state nor held by the buffer, reporting whether any were
+// removed. A nodepool being added lives only in the buffer until it joins.
+func pruneConsecutiveAddNodesFailures(counters *spec.Counters, current *spec.Clusters, buffer map[string]*spec.InfraNodePool) bool {
 	k8sCounters, lbCounters := counters.GetK8SNodePoolConsecutiveAddNodesFailures(), counters.GetLbNodePoolConsecutiveAddNodesFailures()
 	before := len(k8sCounters) + len(lbCounters)
+
+	current = withBufferedNodePools(current, buffer)
 
 	k8s := current.GetK8S().GetClusterInfo().GetNodePools()
 	maps.DeleteFunc(k8sCounters, func(np string, _ int64) bool {
