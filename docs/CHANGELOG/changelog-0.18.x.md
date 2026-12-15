@@ -1,7 +1,7 @@
 # Claudie `v0.18`
 
 !!! warning "Upgrading from `v0.17.x` is not a breaking change, but wait until all scheduled tasks have finished. Rolling back to `v0.17.x` is not supported"
-    Before upgrading, make sure every InputManifest is in the `DONE` state (`kubectl get inputmanifests -A`).
+    Before upgrading, make sure every InputManifest is in the `DONE` state (`kubectl get inputmanifests -A`), then scale the manager down to 0 replicas.
     The format of the tasks Claudie stores changed, so a task scheduled by `v0.17.x` that is still pending during the upgrade can fail.
 
 ## Readme Before Deploying
@@ -12,7 +12,12 @@ No migration is needed. The `InputManifest` and the other CRDs are unchanged, an
 keep their location in the state store. The cluster state in the database gains a new field, which starts empty for existing clusters.
 
 1. Wait until every InputManifest is in the `DONE` state.
-2. Apply the new `Claudie.yaml`. All Claudie services must run the same version, as the manager uses new task stages that older workers do not know.
+2. Scale the manager down, so no new task is scheduled during the upgrade:
+   ```bash
+   kubectl scale deploy/manager -n claudie --replicas=0
+   ```
+3. Apply the new `claudie.yaml` as described in [Deployment](#deployment). It scales the manager back up. All Claudie services must run the same version,
+   as the manager uses new task stages that older workers do not know.
 
 ### Rolling back to `v0.17.x`
 
@@ -28,28 +33,33 @@ it is in the new `warmNodePoolBuffer` field of the cluster state until it joins 
 
 To deploy Claudie `v0.18.x`, please:
 
-1. Download Claudie.yaml from [release page](https://github.com/berops/claudie/releases)
+1. Download `claudie.yaml` and its checksums from the [`v0.18.0` release](https://github.com/berops/claudie/releases/tag/v0.18.0)
+   ```bash
+   curl -LO https://github.com/berops/claudie/releases/download/v0.18.0/claudie.yaml
+   curl -LO https://github.com/berops/claudie/releases/download/v0.18.0/claudie_checksum.txt
+   ```
 
-2. Verify the checksum with `sha256` (optional)
-
-   We provide checksums in `claudie_checksum.txt` you can verify the downloaded yaml files against the provided checksums.
+2. Verify the checksum (optional)
+   ```bash
+   sha256sum --ignore-missing -c claudie_checksum.txt
+   ```
 
 3. Install Claudie using `kubectl`
 
-> We strongly recommend changing the default credentials for MongoDB, MinIO before you deploy it.
+   > We strongly recommend changing the default credentials for MongoDB, MinIO in the downloaded `claudie.yaml` before you deploy it.
 
-```
-kubectl apply -f https://github.com/berops/claudie/releases/latest/download/Claudie.yaml
-```
+   ```bash
+   kubectl apply -f claudie.yaml
+   ```
 
 To further harden Claudie, you may want to deploy our pre-defined network policies:
    ```bash
    # for clusters using cilium as their CNI
-   kubectl apply -f https://github.com/berops/claudie/releases/latest/download/network-policy-cilium.yaml
+   kubectl apply -f https://github.com/berops/claudie/releases/download/v0.18.0/network-policy-cilium.yaml
    ```
    ```bash
    # other
-   kubectl apply -f https://github.com/berops/claudie/releases/latest/download/network-policy.yaml
+   kubectl apply -f https://github.com/berops/claudie/releases/download/v0.18.0/network-policy.yaml
    ```
 
 ## What's Changed
