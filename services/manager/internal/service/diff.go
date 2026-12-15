@@ -395,6 +395,22 @@ func Diff(old, desired *spec.Clusters) DiffResult {
 	return result
 }
 
+// rollbackDiff is the [Diff] from the state of a failed task back to the committed state.
+func rollbackDiff(old, committed *spec.Clusters) DiffResult {
+	result := Diff(old, committed)
+
+	// Only the loadbalancer the committed state uses as the api endpoint is a target, not every one
+	// with the api role, so that a failed attach is detached and a detached one is not attached again.
+	var endpoints []*spec.LBcluster
+	if lb := clusters.FindLoadBalancerApiServerEndpoint(committed.GetLoadBalancers().GetClusters()); lb != nil {
+		endpoints = append(endpoints, lb)
+	}
+	api := &result.LoadBalancers.ApiEndpoint
+	api.Current, api.New, api.State = determineLBApiEndpointChange(old.GetLoadBalancers().GetClusters(), endpoints)
+
+	return result
+}
+
 func KubernetesDiff(old, desired *spec.K8Scluster) KubernetesDiffResult {
 	var (
 		result KubernetesDiffResult
@@ -859,7 +875,7 @@ func LoadBalancersDiff(old, desired *spec.LoadBalancers) LoadBalancersDiffResult
 			}
 
 			if !sttDiff.IsEmpty() {
-				entry.Static = dynDiff
+				entry.Static = sttDiff
 			}
 
 			result.Modified[old.ClusterInfo.Id()] = entry

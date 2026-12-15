@@ -137,81 +137,6 @@ func (te *Task) ConsumeUpdateResult(result *TaskResult_Update) error {
 					},
 				}
 			}
-		case *Update_TfDeleteLoadBalancerNodes:
-			handle := delta.TfDeleteLoadBalancerNodes.Handle
-			lbi := slices.IndexFunc(*lbs, func(lb *LBcluster) bool {
-				return lb.ClusterInfo.Id() == handle
-			})
-			if lbi < 0 {
-				// Under normal circumstances this should never happen, this signals
-				// either malformed/corrupted data and/or mistake in the schedule of
-				// tasks. Thus rather return an error than continiung with the merge.
-				return fmt.Errorf("can't update loadbalancer %q received update result with invalid loadbalancer id", id)
-			}
-
-			lb := (*lbs)[lbi]
-
-			npi := slices.IndexFunc(lb.ClusterInfo.NodePools, func(n *NodePool) bool {
-				return n.Name == delta.TfDeleteLoadBalancerNodes.Nodepool
-			})
-			if npi < 0 {
-				// Under normal circumstances this should never happen, this signals
-				// either malformed/corrupted data and/or mistake in the schedule of
-				// tasks. Thus rather return an error than continiung with the merge.
-				return fmt.Errorf("can't update loadbalancer %q received update result with invalid deleted nodepool %q", id, delta.TfDeleteLoadBalancerNodes.Nodepool)
-			}
-
-			affected := lb.ClusterInfo.NodePools[npi]
-			unreachable := delta.TfDeleteLoadBalancerNodes.Unreachable
-
-			if delta.TfDeleteLoadBalancerNodes.WithNodePool {
-				update.Delta = &Update_DeletedLoadBalancerNodes_{
-					DeletedLoadBalancerNodes: &Update_DeletedLoadBalancerNodes{
-						Unreachable: unreachable,
-						Handle:      handle,
-						Kind: &Update_DeletedLoadBalancerNodes_Whole{
-							Whole: &Update_DeletedLoadBalancerNodes_WholeNodePool{
-								// Below, with the replacement of the loadbalancer
-								// cluster it should no longer reference this nodepool
-								// and this should be the only owner of it afterwards.
-								Nodepool: affected,
-							},
-						},
-					},
-				}
-			} else {
-				d := &Update_DeletedLoadBalancerNodes_Partial_{
-					Partial: &Update_DeletedLoadBalancerNodes_Partial{
-						Nodepool:       delta.TfDeleteLoadBalancerNodes.Nodepool,
-						Nodes:          []*Node{},
-						StaticNodeKeys: map[string]string{},
-					},
-				}
-
-				// Below, with the replacement of the loadbalancer cluster
-				// it should no longer reference these nodes and this should
-				// be the only owner of them afterwards.
-				for _, n := range affected.Nodes {
-					if slices.Contains(delta.TfDeleteLoadBalancerNodes.Nodes, n.Name) {
-						d.Partial.Nodes = append(d.Partial.Nodes, n)
-					}
-				}
-
-				if stt := affected.GetStaticNodePool(); stt != nil {
-					for _, n := range d.Partial.Nodes {
-						key := n.Public
-						d.Partial.StaticNodeKeys[key] = stt.NodeKeys[key]
-					}
-				}
-
-				update.Delta = &Update_DeletedLoadBalancerNodes_{
-					DeletedLoadBalancerNodes: &Update_DeletedLoadBalancerNodes{
-						Unreachable: unreachable,
-						Handle:      handle,
-						Kind:        d,
-					},
-				}
-			}
 		}
 	}
 
@@ -454,6 +379,70 @@ func (te *Task) ReplaceClusters(c *Clusters) {
 
 	c.K8S = nil
 	c.LoadBalancers = nil
+}
+
+// RebaseOn replaces the state of the task with the current state, keeping the nodepools
+// outside of it the task renders, as an InFlight task may have committed since it was scheduled.
+// A build of a new nodepool that joined since builds into the joined nodepool.
+func (te *Task) RebaseOn(current *Clusters) error {
+	scheduled, err := te.MutableClusters()
+	if err != nil {
+		return err
+	}
+
+	state := proto.Clone(current).(*Clusters)
+	for _, clusterID := range scheduled.ClusterIDs() {
+		nps := state.NodePoolsForCluster(clusterID)
+		if nps == nil {
+			continue
+		}
+		for _, np := range *scheduled.NodePoolsForCluster(clusterID) {
+			if !slices.ContainsFunc(*nps, func(n *NodePool) bool { return n.Name == np.Name }) {
+				*nps = append(*nps, np)
+			}
+		}
+	}
+
+	te.ReplaceClusters(state)
+	update := te.GetUpdate()
+
+	if created := update.GetTfAddK8SNodes().GetNew().GetNodepool(); created != nil {
+		k8sID := current.GetK8S().GetClusterInfo().Id()
+		joined := current.NodePoolsForCluster(k8sID)
+
+		if joined != nil && slices.ContainsFunc(*joined, func(n *NodePool) bool { return n.Name == created.Name }) {
+			update.Delta = &Update_TfAddK8SNodes{
+				TfAddK8SNodes: &Update_TerraformerAddK8SNodes{
+					Kind: &Update_TerraformerAddK8SNodes_Existing_{
+						Existing: &Update_TerraformerAddK8SNodes_Existing{
+							Nodepool: created.Name,
+							Nodes:    created.Nodes,
+						},
+					},
+				},
+			}
+		}
+	}
+
+	if created := update.GetTfAddLoadBalancerNodes().GetNew().GetNodepool(); created != nil {
+		handle := update.GetTfAddLoadBalancerNodes().GetHandle()
+		joined := current.NodePoolsForCluster(handle)
+		if joined != nil && slices.ContainsFunc(*joined, func(n *NodePool) bool { return n.Name == created.Name }) {
+			update.Delta = &Update_TfAddLoadBalancerNodes{
+				TfAddLoadBalancerNodes: &Update_TerraformerAddLoadBalancerNodes{
+					Handle: handle,
+					Kind: &Update_TerraformerAddLoadBalancerNodes_Existing_{
+						Existing: &Update_TerraformerAddLoadBalancerNodes_Existing{
+							Nodepool: created.Name,
+							Nodes:    created.Nodes,
+						},
+					},
+				},
+			}
+		}
+	}
+
+	return nil
 }
 
 type InFlightUpdateState struct {

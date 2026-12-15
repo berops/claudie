@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,7 +16,6 @@ import (
 	"github.com/berops/claudie/internal/fileutils"
 	"github.com/berops/claudie/internal/generics"
 	"github.com/berops/claudie/internal/loggerutils"
-	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/berops/claudie/services/terraformer/internal/worker/service/internal/templates"
 	"github.com/berops/claudie/services/terraformer/internal/worker/service/internal/tofu"
@@ -23,6 +23,11 @@ import (
 	"github.com/rs/zerolog"
 
 	"golang.org/x/sync/semaphore"
+)
+
+const (
+	// Plan file to which the output from Tofu.Plan is stored.
+	planFile = "common.tfplan"
 )
 
 var (
@@ -116,80 +121,57 @@ type ClusterBuilder struct {
 func (c *ClusterBuilder) Init(log zerolog.Logger, dynamic []*spec.NodePool, optionalProviders ...*spec.NodePool) error {
 	c.inner.log = log
 	c.inner.dynamic = dynamic
-	c.inner.clusterDir = filepath.Join(Output, c.ClusterId)
+
+	// Tasks of the same cluster run concurrently, each in its own directory.
+	if err := os.MkdirAll(Output, os.ModePerm); err != nil {
+		return fmt.Errorf("failed to create %q: %w", Output, err)
+	}
+	dir, err := os.MkdirTemp(Output, c.ClusterId+"-")
+	if err != nil {
+		return fmt.Errorf("failed to create working directory for cluster %q: %w", c.ClusterId, err)
+	}
+	c.inner.clusterDir = dir
 	c.inner.networkingDir = filepath.Join(c.inner.clusterDir, NetworkingGenTarget)
 	c.inner.nodepoolsDir = filepath.Join(c.inner.clusterDir, NodepoolsGenTarget)
 
-	// Cleanup any previous attempts.
-	if err := os.RemoveAll(c.inner.clusterDir); err != nil {
-		return fmt.Errorf("failed to cleanup previous work at %q: %w", c.inner.clusterDir, err)
-	}
-
-	var err error
 	defer func() {
 		if err != nil {
 			c.Cleanup()
 		}
 	}()
 
-	optional := make(map[string]map[string][]*spec.NodePool)
-	for specName, nps := range nodepools.ByProviderSpecName(optionalProviders) {
-		optional[specName] = make(map[string][]*spec.NodePool)
-		for path, group := range extofu.NodePoolsByTemplatesVersion(nps) {
-			optional[specName][path] = append(optional[specName][path], group...)
-		}
-	}
-
+	optional := maps.Collect(extofu.NetworkingGroups(optionalProviders))
 	usedProviders := make(map[string]ProviderBlock, len(dynamic))
-	for specName, nps := range nodepools.ByProviderSpecName(c.inner.dynamic) {
-		for path, group := range extofu.NodePoolsByTemplatesVersion(nps) {
-			var providers map[string]ProviderBlock
-			if err = ensureTemplates(c.ClusterId, group); err != nil {
-				return err
-			}
-			providers, err = readProviderVersion(c.ClusterId, group)
-			if err != nil {
-				return err
-			}
-			if err = mergeProviderVersions(usedProviders, providers, c.inner.log); err != nil {
-				return err
-			}
-			if err = c.generateCommonNetworking(group); err != nil {
-				return err
-			}
-			// For generating the providers include also any
-			// deleted optional nodepools to have their
-			// providers generate, so that common infrastructure
-			// can be cleaned up. Only nodepools of the same
-			// templates version are merged in; a different
-			// version renders as its own group with its own
-			// fingerprint below.
-			if o, ok := optional[specName][path]; ok {
-				group = append(slices.Clone(group), o...)
-				delete(optional[specName], path)
-			}
-			if err = c.generateCommonNetworkingProviders(group); err != nil {
-				return err
-			}
+
+	for g, group := range extofu.NetworkingGroups(c.inner.dynamic) {
+		if err = c.prepareTemplates(usedProviders, group); err != nil {
+			return err
+		}
+		if err = c.generateCommonNetworking(group); err != nil {
+			return err
+		}
+		// For generating the providers include also any
+		// deleted optional nodepools to have their
+		// providers generate, so that common infrastructure
+		// can be cleaned up. Only nodepools of the same
+		// group are merged in; a different templates
+		// version renders as its own group with its own
+		// fingerprint below.
+		if o, ok := optional[g]; ok {
+			group = append(slices.Clone(group), o...)
+			delete(optional, g)
+		}
+		if err = c.generateCommonNetworkingProviders(group); err != nil {
+			return err
 		}
 	}
 
-	for _, nps := range optional {
-		for _, group := range nps {
-			var providers map[string]ProviderBlock
-			if err = ensureTemplates(c.ClusterId, group); err != nil {
-				return err
-			}
-			providers, err = readProviderVersion(c.ClusterId, group)
-			if err != nil {
-				return err
-			}
-			if err = mergeProviderVersions(usedProviders, providers, c.inner.log); err != nil {
-				return err
-			}
-			if err = c.generateCommonNetworkingProviders(group); err != nil {
-				return err
-			}
+	for _, group := range optional {
+		if err = c.prepareTemplates(usedProviders, group); err != nil {
+			return err
+		}
+		if err = c.generateCommonNetworkingProviders(group); err != nil {
+			return err
 		}
 	}
 
@@ -365,6 +347,106 @@ func (c *ClusterBuilder) ReconcileCommon() (extofu.NetworkingOutput, error) {
 	return extofu.NetworkingOutput{All: out}, nil
 }
 
+// ReconcileCommonNoReplace reconciles the common infrastructure, same as
+// [ClusterBuilder.ReconcileCommon], but refuses to apply when the plan would
+// replace any existing resource.
+//
+// Nodepools depend on the common infrastructure only through its outputs, i.e.
+// the IDs of its resources. Creations, in-place updates and deletions keep the
+// IDs of the resources used by the nodepools, as deletions only remove resources
+// no longer rendered for any of the nodepools. A replacement changes the ID of
+// a resource that existing nodepools may still reference, which would require
+// them to be reconciled again. An object left tainted by a failed create is
+// replaced, as no nodepool was built against it. A replacement no nodepool
+// change needs, as of a drifted object, is left pending for a full reconcile.
+func (c *ClusterBuilder) ReconcileCommonNoReplace() (extofu.NetworkingOutput, error) {
+	tofu := tofu.Terraform{
+		Directory: c.inner.networkingDir,
+		CacheDir:  CacheDir,
+		Stdout: c.inner.log.Output(zerolog.ConsoleWriter{
+			Out:          os.Stderr,
+			TimeFormat:   loggerutils.LogTimeFormat,
+			FormatLevel:  tofuFormatLevel(),
+			FormatCaller: tofuFormatCaller(),
+		}),
+		Stderr: c.inner.log.Output(zerolog.ConsoleWriter{
+			Out:          os.Stderr,
+			TimeFormat:   loggerutils.LogTimeFormat,
+			FormatLevel:  tofuFormatLevel(),
+			FormatCaller: tofuFormatCaller(),
+		}),
+		SpawnProcessLimit: c.SpawnProcessLimit,
+	}
+
+	if err := tinit(c.inner.log, tofu, c.InputManifest, CommonInfraStateKey(c.ClusterId)); err != nil {
+		return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
+	}
+
+	changes, err := tofu.Plan(planFile)
+	if err != nil {
+		return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
+	}
+
+	addresses, replaced := changesWithoutReplacement(changes)
+	switch {
+	case replaced == "":
+		// Nothing is replaced: the plan is applied as it is.
+		if err := tofu.ApplyPlan(planFile); err != nil {
+			return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
+		}
+	case len(addresses) == 0:
+		// Only a replacement no nodepool change needs is pending, which is left to a full reconcile.
+	default:
+		// The other changes are planned again on their own, and applied only if they replace nothing.
+		targeted, err := tofu.Plan(planFile, addresses...)
+		if err != nil {
+			return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
+		}
+		if _, replaced := changesWithoutReplacement(targeted); replaced != "" {
+			return extofu.NetworkingOutput{}, fmt.Errorf(
+				"%w: plan would replace %s, replacing existing common infrastructure is not allowed when adding or removing nodepools",
+				ErrTofuCommonInfrastructure, replaced,
+			)
+		}
+		if err := tofu.ApplyPlan(planFile); err != nil {
+			return extofu.NetworkingOutput{}, fmt.Errorf("%w: %w", ErrTofuCommonInfrastructure, err)
+		}
+	}
+
+	out, err := tofu.OutputAll()
+	if err != nil {
+		return extofu.NetworkingOutput{}, err
+	}
+	return extofu.NetworkingOutput{All: out}, nil
+}
+
+// changesWithoutReplacement returns the sorted addresses of the resources the plan changes without
+// replacing them, and the first object it replaces, other than one a failed create left tainted.
+func changesWithoutReplacement(changes map[string]tofu.PlannedChange) ([]string, string) {
+	var replaced []string
+	for object, change := range changes {
+		if change.Replaces() && change.Reason != "replace_because_tainted" {
+			replaced = append(replaced, object)
+		}
+	}
+	slices.Sort(replaced)
+
+	var addresses []string
+	for _, change := range changes {
+		unchanged := slices.Equal(change.Actions, []string{"no-op"}) || slices.Equal(change.Actions, []string{"read"})
+		replacesAddress := slices.ContainsFunc(replaced, func(object string) bool { return changes[object].Address == change.Address })
+		if !unchanged && !replacesAddress && !slices.Contains(addresses, change.Address) {
+			addresses = append(addresses, change.Address)
+		}
+	}
+	slices.Sort(addresses)
+
+	if len(replaced) == 0 {
+		return addresses, ""
+	}
+	return addresses, replaced[0]
+}
+
 func (c *ClusterBuilder) DestroyCommon() error {
 	tofu := tofu.Terraform{
 		Directory: c.inner.networkingDir,
@@ -464,13 +546,7 @@ func readProviderVersion(clusterId string, sameProviderGroup []*spec.NodePool) (
 // of the external templates for spawning common networking infrastructure for all of the nodepools.
 func (c *ClusterBuilder) generateCommonNetworkingProviders(sameProviderGroup []*spec.NodePool) error {
 	p := sameProviderGroup[0].GetDynamicNodePool().Provider
-	d := nodepools.ExtractDynamic(sameProviderGroup)
-	r := nodepools.ExtractRegions(d)
-	var rgn []extofu.RegionNetwork
-
-	for _, v := range nodepools.ExtractRegionNetwork(d) {
-		rgn = append(rgn, extofu.RegionNetwork(v))
-	}
+	r, rgn := templateRegions(sameProviderGroup)
 
 	g := extofu.Generator{
 		ID:                c.ClusterId,
@@ -509,13 +585,7 @@ func (c *ClusterBuilder) generateCommonNetworkingProviders(sameProviderGroup []*
 // spawning common networking infrastructure for all the nodepools.
 func (c *ClusterBuilder) generateCommonNetworking(sameProviderGroup []*spec.NodePool) error {
 	p := sameProviderGroup[0].GetDynamicNodePool().Provider
-	d := nodepools.ExtractDynamic(sameProviderGroup)
-	r := nodepools.ExtractRegions(d)
-	var rgn []extofu.RegionNetwork
-
-	for _, v := range nodepools.ExtractRegionNetwork(d) {
-		rgn = append(rgn, extofu.RegionNetwork(v))
-	}
+	r, rgn := templateRegions(sameProviderGroup)
 
 	g := extofu.Generator{
 		ID:                c.ClusterId,
@@ -621,4 +691,29 @@ func tinit(log zerolog.Logger, tofu tofu.Terraform, inputManifest, stateFileKey 
 	}
 
 	return tofu.Init()
+}
+
+// prepareTemplates downloads the templates of the group and merges the provider versions they use
+// into the used ones.
+func (c *ClusterBuilder) prepareTemplates(used map[string]ProviderBlock, group []*spec.NodePool) error {
+	if err := ensureTemplates(c.ClusterId, group); err != nil {
+		return err
+	}
+	providers, err := readProviderVersion(c.ClusterId, group)
+	if err != nil {
+		return err
+	}
+	return mergeProviderVersions(used, providers, c.inner.log)
+}
+
+// templateRegions returns the unique region names and the unique region networks
+// of the nodepools of a single [extofu.NetworkingGroup], as expected by the networking templates.
+func templateRegions(sameProviderGroup []*spec.NodePool) ([]string, []extofu.RegionNetwork) {
+	rgn := extofu.RegionNetworks(sameProviderGroup)
+	var r []string
+	for _, v := range rgn {
+		r = append(r, v.Region)
+	}
+	// The regions are sorted by name, so the duplicates are adjacent.
+	return slices.Compact(r), rgn
 }

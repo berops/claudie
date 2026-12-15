@@ -21,6 +21,8 @@ const populateProxy = "../../ansible-playbooks/proxy/populate-proxy-envs.yml"
 
 type ProxyInventoryFileParameters struct {
 	K8sNodepools NodePools
+	// JoiningNodes are the nodes of K8sNodepools not in the cluster yet.
+	JoiningNodes NodePools
 	ClusterID    string
 	NoProxyList  string
 	HttpProxyUrl string
@@ -93,6 +95,39 @@ func UpdateProxyEnvs(
 	log.
 		Info().
 		Msgf("Successfully updated proxy envs for nodes in cluster")
+}
+
+// UpdateProxyEnvsOnNewNodes sets the proxy environment of the nodes the task added to a nodepool
+// of the kubernetes cluster, touching no other node.
+func UpdateProxyEnvsOnNewNodes(
+	logger zerolog.Logger,
+	projectName string,
+	processLimit *semaphore.Weighted,
+	tracker Tracker,
+) {
+	logger.Info().Msg("Updating Proxy Envs on new nodes")
+
+	do, ok := tracker.Task.Do.(*spec.Task_Update)
+	var np *spec.NodePool
+	if ok {
+		np = DefaultKubernetesToNewNodesIfPossible(do)
+	}
+	if np == nil {
+		err := fmt.Errorf("received task with action %T adding no nodes to the kubernetes cluster", tracker.Task.GetDo())
+		logger.Err(err).Msg("Failed to update proxy envs on new nodes")
+		tracker.Diagnostics.Push(err)
+		return
+	}
+
+	k8s := do.Update.State.K8S
+	proxy := utils.HttpProxyUrlAndNoProxyList(k8s, do.Update.State.LoadBalancers, k8s.InstallationProxy)
+	if err := updateProxyEnvsOnNodePools(k8s.ClusterInfo.Id(), []*spec.NodePool{np}, proxy, processLimit); err != nil {
+		logger.Err(err).Msg("Failed to update proxy envs on new nodes")
+		tracker.Diagnostics.Push(err)
+		return
+	}
+
+	logger.Info().Msg("Successfully updated proxy envs on new nodes")
 }
 
 func updateProxyEnvsOnNodePools(

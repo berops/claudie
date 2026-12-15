@@ -29,3 +29,15 @@
         {{- end }}
     {{- end }}
 {{- end }}
+
+[joining]
+{{- range $nodepool := .JoiningNodes.Dynamic }}
+    {{- range $node :=  $nodepool.Nodes }}
+{{ trimPrefix (printf "%s-" $.ClusterID) $node.Name }}
+    {{- end }}
+{{- end }}
+{{- range $nodepool := .JoiningNodes.Static }}
+    {{- range $node :=  $nodepool.Nodes }}
+{{ $node.Name }}
+    {{- end }}
+{{- end }}

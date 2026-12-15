@@ -9,7 +9,6 @@ import (
 	"github.com/berops/claudie/services/terraformer/internal/worker/service/internal/kubernetes"
 	"github.com/berops/claudie/services/terraformer/internal/worker/service/internal/loadbalancer"
 	"github.com/rs/zerolog"
-
 	"golang.org/x/sync/semaphore"
 )
 
@@ -54,6 +53,7 @@ func build(
 			Cluster:           k8s,
 			ExportPort6443:    clusters.FindLoadBalancerApiServerEndpoint(lbs) == nil,
 			SpawnProcessLimit: processLimit,
+			Buffered:          bufferedNodePools(tracker.Task, k8s.ClusterInfo.Id()),
 		}
 	)
 
@@ -83,6 +83,7 @@ func build(
 			ProjectName:       projectName,
 			Cluster:           lb,
 			SpawnProcessLimit: processLimit,
+			Buffered:          bufferedNodePools(tracker.Task, lb.ClusterInfo.Id()),
 		})
 	}
 

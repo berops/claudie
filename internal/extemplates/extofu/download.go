@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/berops/claudie/internal/extemplates"
 	"github.com/berops/claudie/internal/fileutils"
@@ -15,6 +16,9 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport/http"
 )
+
+// downloads holds a lock per local clone, as tasks running concurrently download into the same one.
+var downloads sync.Map
 
 // Downloads the templates needed for the terraformer service into the specified directory.
 //
@@ -47,30 +51,21 @@ func Download(downloadInto string, provider *spec.Provider) error {
 		providerTemplates = strings.Trim(filepath.Join(provider.Templates.Paths.Terraformer, provider.CloudProviderName), string(filepath.Separator))
 	)
 
+	stored, _ := downloads.LoadOrStore(gitDirectory, new(sync.Mutex))
+	lock := stored.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
+
 	if fileutils.DirectoryExists(gitDirectory) {
-		existingMirror, err := git.PlainOpen(gitDirectory)
-		if err != nil {
-			return fmt.Errorf("%q is not a valid local git repository: %w", gitDirectory, err)
-		}
-
-		w, err := existingMirror.Worktree()
-		if err != nil {
-			return fmt.Errorf("failed to read worktree %q: %w", gitDirectory, err)
-		}
-
-		ref, err := existingMirror.Head()
-		if err != nil {
-			return fmt.Errorf("failed to read HEAD of local repository %q: %w", gitDirectory, err)
-		}
-
-		if h := plumbing.NewHash(provider.Templates.CommitHash); ref.Hash() == h {
+		h := plumbing.NewHash(provider.Templates.CommitHash)
+		if w, ok := cloneAtCommit(gitDirectory, h); ok {
 			return w.Checkout(&git.CheckoutOptions{
 				SparseCheckoutDirectories: []string{providerTemplates},
 				Hash:                      h,
 			})
 		}
 
-		// on mismatch re-download the repo.
+		// A clone of another commit, or what a failed or interrupted clone left, is cloned again.
 		if err := os.RemoveAll(gitDirectory); err != nil {
 			return fmt.Errorf("failed to delete local clone %q: %w", gitDirectory, err)
 		}
@@ -120,4 +115,18 @@ func Download(downloadInto string, provider *spec.Provider) error {
 		SparseCheckoutDirectories: []string{providerTemplates},
 		Hash:                      h,
 	})
+}
+
+// cloneAtCommit returns the worktree of the local clone in the directory, if it is a repository whose HEAD is the commit.
+func cloneAtCommit(gitDirectory string, commit plumbing.Hash) (*git.Worktree, bool) {
+	r, err := git.PlainOpen(gitDirectory)
+	if err != nil {
+		return nil, false
+	}
+	ref, err := r.Head()
+	if err != nil || ref.Hash() != commit {
+		return nil, false
+	}
+	w, err := r.Worktree()
+	return w, err == nil
 }

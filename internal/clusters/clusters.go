@@ -4,8 +4,18 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/berops/claudie/internal/nodepools"
 	"github.com/berops/claudie/proto/pb/spec"
 )
+
+// FindNodePool returns the nodepool of the cluster with the passed in id, or nil if there is no
+// such cluster or nodepool.
+func FindNodePool(c *spec.Clusters, clusterID, name string) *spec.NodePool {
+	if nps := c.NodePoolsForCluster(clusterID); nps != nil {
+		return nodepools.FindByName(name, *nps)
+	}
+	return nil
+}
 
 func IndexLoadbalancerById(target string, clusters []*spec.LBcluster) int {
 	for i, cluster := range clusters {

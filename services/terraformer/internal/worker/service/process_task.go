@@ -9,7 +9,6 @@ import (
 	"github.com/berops/claudie/proto/pb/spec"
 	"github.com/berops/claudie/services/terraformer/internal/worker/store"
 	"github.com/rs/zerolog/log"
-
 	"golang.org/x/sync/semaphore"
 )
 
@@ -113,6 +112,15 @@ passes:
 		case spec.StageTerraformer_API_PORT_ON_KUBERNETES:
 			logger.Info().Msg("Reconciling Api Port on kuberentes cluster")
 			reconcileApiPort(logger, work.InputManifestName, processlimit, tracker)
+		case spec.StageTerraformer_UPDATE_COMMON_INFRA:
+			logger.Info().Msg("Updating common infrastructure")
+			reconcileCommonInfrastructure(logger, work.InputManifestName, processlimit, tracker)
+		case spec.StageTerraformer_UPDATE_NODEPOOLS:
+			logger.Info().Msg("Updating nodepools infrastructure")
+			reconcileNodePoolsInfrastructure(logger, stores, work.InputManifestName, processlimit, tracker)
+		case spec.StageTerraformer_UPDATE_DNS:
+			logger.Info().Msg("Reconciling DNS records")
+			reconcileDns(logger, work.InputManifestName, processlimit, tracker)
 		default:
 			logger.Warn().Msg("Stage not recognized, skipping")
 			continue
@@ -154,4 +162,10 @@ passes:
 	}
 
 	return &result
+}
+
+// bufferedNodePools returns the nodes and nodepools the warm nodepool buffer holds outside of the
+// state of the cluster with the passed in id, which other tasks build or remove, which applying the cluster keeps rendered.
+func bufferedNodePools(task *spec.Task, clusterID string) []*spec.NodePool {
+	return task.GetUpdate().GetBufferedNodes()[clusterID].GetNodepools()
 }
