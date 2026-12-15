@@ -67,9 +67,3 @@ To further harden Claudie, you may want to deploy our pre-defined network polici
 - Rollbacks of a failed node addition undo the join before closing the API port, and correctly update the load balancer endpoints [#2297](https://github.com/berops/claudie/pull/2297)
 - Removed static nodes are handled correctly, and concurrent template downloads no longer interfere with each other [#2297](https://github.com/berops/claudie/pull/2297)
 - A repeated request to delete a node already marked for deletion no longer lowers the target size of its autoscaled nodepool [#2307](https://github.com/berops/claudie/pull/2307)
-
-  The cluster-autoscaler can send the same node twice. Each request lowered the target size again, which could bring it to the
-  minimum while a node that was not marked stayed in the cluster.
-
-## Known issues
-- A nodepool whose VMs the provider keeps refusing to create, for example over quota, is retried without limit and blocks deletions of nodes in the meantime [#2308](https://github.com/berops/claudie/issues/2308)
