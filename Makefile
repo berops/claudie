@@ -6,7 +6,7 @@ CURRENT_VERSION = $$(protoc --version | awk '{print $$2}')
 # Generate all .proto files
 proto:
 	@if [ "$(CURRENT_VERSION)" = "$(PROTOC_VERSION)" ]; then \
-		protoc --proto_path=proto --go_out=paths=source_relative:proto/pb --go-grpc_out=paths=source_relative:proto/pb proto/*.proto proto/spec/*.proto ;\
+		protoc --proto_path=proto --go_out=paths=source_relative:proto/pb --go-grpc_out=paths=source_relative:proto/pb proto/*.proto proto/spec/*.proto proto/spec/nodeagent/*.proto ;\
 	else \
 		echo "Please update your protoc version. Current $(CURRENT_VERSION) | Required $(PROTOC_VERSION)"; \
 	fi

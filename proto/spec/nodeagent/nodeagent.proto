@@ -1,0 +1,155 @@
+syntax = "proto3";
+package nodeagent;
+
+option go_package = "github.com/berops/claudie/proto/pb/spec/nodeagent";
+
+// NodeGateway is the only interface between claudie-agent and node-gateway.
+// All calls are initiated by the agent.
+service NodeGateway {
+  // GetSpec blocks until the spec of the node differs from observed_generation.
+  rpc GetSpec(GetSpecRequest) returns (GetSpecResponse);
+  rpc ReportStatus(ReportStatusRequest) returns (ReportStatusResponse);
+}
+
+message GetSpecRequest {
+  string node_id = 1;
+  uint64 observed_generation = 2;
+}
+
+message GetSpecResponse {
+  NodeSpec spec = 1;
+}
+
+message ReportStatusRequest {
+  string node_id = 1;
+  NodeStatus status = 2;
+}
+
+message ReportStatusResponse {}
+
+enum Phase {
+  PHASE_UNSPECIFIED = 0;
+  RECONCILING = 1;
+  READY = 2;
+  FAILED = 3;
+}
+
+message NodeStatus {
+  uint64 observed_generation = 1;
+  string agent_version = 2;
+  Phase phase = 3;
+  string failed_action = 4;
+  string error = 5;
+  // Reconcile runs that failed in a row, lets the manager decide to replace the node.
+  uint32 consecutive_failures = 6;
+  // Generated on the node, the private key never leaves it.
+  string wireguard_public_key = 7;
+}
+
+// NodeSpec is the desired state shared by all nodes.
+message NodeSpec {
+  uint64 generation = 1;
+  string agent_version = 2;
+  AptSpec apt = 3;
+  LimitsSpec limits = 4;
+  WireGuardSpec wireguard = 5;
+  oneof role {
+    K8sNodeSpec k8s = 10;
+    LbSpec lb = 11;
+  }
+}
+
+// K8sNodeSpec is the desired state shared by the nodes of a kubernetes cluster.
+message K8sNodeSpec {
+  // Merged into NodeSpec.apt.
+  AptSpec apt = 1;
+  KernelSpec kernel = 2;
+  MultipathSpec multipath = 3;
+  ContainerdSpec containerd = 4;
+  repeated string enabled_services = 5;
+  repeated string disabled_services = 6;
+  oneof role {
+    WorkerNodeSpec worker = 10;
+    ControlNodeSpec control = 11;
+  }
+}
+
+message WorkerNodeSpec {}
+
+message ControlNodeSpec {}
+
+message LbSpec {}
+
+message AptSpec {
+  // Written as `Key "value";` lines to /etc/apt/apt.conf.d/zzz-claudie.conf.
+  map<string, string> options = 1;
+  // File names in /etc/apt/apt.conf.d to delete.
+  repeated string disabled_hooks = 2;
+  bool man_db_auto_update_disabled = 3;
+  AptDailyTimers daily_timers = 4;
+  repeated AptRepository repositories = 5;
+  repeated AptPackage packages = 6;
+}
+
+// AptDailyTimers reschedules apt-daily.timer and apt-daily-upgrade.timer relative to boot.
+message AptDailyTimers {
+  string on_active_sec = 1;
+  string on_unit_active_sec = 2;
+  string randomized_delay_sec = 3;
+}
+
+message AptRepository {
+  string name = 1;
+  string uri = 2;
+  // Empty means the codename of the distribution running on the node.
+  string suite = 3;
+  repeated string components = 4;
+  string signing_key_url = 5;
+}
+
+message AptPackage {
+  string name = 1;
+  // Empty means any version, globs like "1.35.0-*" are allowed.
+  string version = 2;
+  bool hold = 3;
+}
+
+message LimitsSpec {
+  // Soft and hard limit of open files, 0 leaves the limit of the distribution.
+  uint64 nofile = 1;
+  map<string, string> sysctls = 2;
+}
+
+message KernelSpec {
+  repeated string modules = 1;
+  map<string, string> sysctls = 2;
+  bool swap_disabled = 3;
+}
+
+message MultipathSpec {
+  // Regular expressions of device nodes multipathd must not claim.
+  repeated string blacklisted_devnodes = 1;
+}
+
+message ContainerdSpec {
+  bool systemd_cgroup = 1;
+  // TOML merged over the default configuration, empty for none.
+  string drop_in = 2;
+}
+
+message WireGuardSpec {
+  // Address of the node inside the VPN in CIDR notation.
+  string address = 1;
+  uint32 listen_port = 2;
+  uint32 mtu = 3;
+  repeated WireGuardPeer peers = 4;
+}
+
+message WireGuardPeer {
+  string public_key = 1;
+  // host:port, empty for a peer that can't be reached directly.
+  string endpoint = 2;
+  repeated string allowed_ips = 3;
+  // Seconds, 0 disables the keepalive.
+  uint32 persistent_keepalive = 4;
+}
