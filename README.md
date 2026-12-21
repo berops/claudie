@@ -1,3 +1,19 @@
+# Sponsors ❤️
+<table>
+  <tr>
+    <td align="center" valign="middle">
+      <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer"><img src="https://spinthat.ai/icon.svg" width="48px" align="middle" alt="Spinthat logo"/> <img src="sponsors/spinthat.svg" height="31px" align="middle" alt="spinthat"/></a>
+    </td>
+    <td>
+       European AI inference provider. Bring your own model, we\'ll bring the GPUs.
+      Deploy your model in a few clicks behind an OpenAI-compatible API. It's GDPR-safe, hosted in Europe, and scales to zero, so you pay only for the GPU hours you use.
+      <b>Try it now at <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer">spinthat.ai.</a></b>
+    </td>
+  </tr>
+</table>
+Interested in sponsoring Claudie? Reach out at <a href="mailto:info@berops.com?subject=Sponsoring%20Claudie">info@berops.com</a>.
+
+
 <h4 align="center">
   <a href="https://claudie.io" target="_blank" rel="noopener noreferrer">
   <img src="https://raw.githubusercontent.com/berops/claudie/17480b6cb809fe795d454588af18355c7543f37e/docs/logo%20claudie_blue_no_BG.svg" width="250px" alt="Claudie logo"/>
