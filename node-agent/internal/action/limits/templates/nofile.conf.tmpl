@@ -1,0 +1,6 @@
+{{ if . -}}
+* soft nofile {{ . }}
+* hard nofile {{ . }}
+root soft nofile {{ . }}
+root hard nofile {{ . }}
+{{ end -}}
