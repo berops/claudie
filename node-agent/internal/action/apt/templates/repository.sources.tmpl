@@ -1,0 +1,7 @@
+Types: deb
+URIs: {{ .URI }}
+Suites: {{ .Suite }}
+{{- with .Components }}
+Components: {{ join . " " }}
+{{- end }}
+Signed-By: {{ .Key }}
