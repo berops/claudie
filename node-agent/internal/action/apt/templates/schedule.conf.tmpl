@@ -1,0 +1,8 @@
+{{ with . -}}
+[Timer]
+OnCalendar=
+Persistent=false
+OnActiveSec={{ .OnActiveSec }}
+OnUnitActiveSec={{ .OnUnitActiveSec }}
+RandomizedDelaySec={{ .RandomizedDelaySec }}
+{{ end -}}
