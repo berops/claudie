@@ -8,13 +8,12 @@ import (
 
 func (p *Planner) apt(previous []*pb.NodeSpec, desired *pb.NodeSpec) Plan {
 	spec := desired.GetApt()
-	packages := spec.GetPackages()
 
 	return Plan{
 		p.configureApt(spec.GetOptions()),
 		p.rescheduleUnattendedUpgrades(spec.GetUnattendedUpgrades()),
 		p.setRepositories(previous, desired),
-		{Name: "install packages", Actions: []action.Action{apt.NewInstall(p.host, packages), apt.NewHold(p.host, packages)}},
+		p.installPackages(spec.GetPackages()),
 	}
 }
 
@@ -35,13 +34,14 @@ func (p *Planner) configureApt(options map[string]string) Task {
 	}
 }
 
-// A failure to reschedule apt maintenance must not keep the node from being configured.
+// A failure to reschedule unattended upgrades must not keep the node from being configured.
 func (p *Planner) rescheduleUnattendedUpgrades(schedule *pb.AptUnattendedUpgrades) Task {
 	return Task{
 		Name: "reschedule unattended upgrades",
 		Actions: []action.Action{
 			apt.NewSetUnattendedUpgradeSchedule(p.host, schedule),
 			apt.NewRestartUnattendedUpgradeTimers(p.host),
+			apt.NewStopUnattendedUpgrades(p.host),
 		},
 		BestEffort: true,
 	}
@@ -57,6 +57,17 @@ func (p *Planner) setRepositories(previous []*pb.NodeSpec, desired *pb.NodeSpec)
 		actions = append(actions, apt.NewAddRepository(p.host, repository, p.fetch))
 	}
 	return Task{Name: "set apt repositories", Actions: actions}
+}
+
+func (p *Planner) installPackages(packages []*pb.AptPackage) Task {
+	return Task{
+		Name: "install packages",
+		Actions: []action.Action{
+			apt.NewInstall(p.host, packages),
+			apt.NewHold(p.host, packages),
+			apt.NewUnhold(p.host, packages),
+		},
+	}
 }
 
 func repositoryNames(spec *pb.NodeSpec) []string {
