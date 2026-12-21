@@ -11,6 +11,7 @@ import (
 
 	"github.com/berops/claudie/node-agent/internal/action"
 	"github.com/berops/claudie/node-agent/internal/file"
+	"github.com/berops/claudie/node-agent/internal/host"
 	pb "github.com/berops/claudie/proto/pb/spec/nodeagent"
 )
 
@@ -32,12 +33,12 @@ var (
 
 // AddRepository keeps a repository in the sources of apt together with the key it is signed by.
 type AddRepository struct {
-	files      action.Files
+	files      host.Files
 	repository *pb.AptRepository
 	fetch      func(ctx context.Context, url string) ([]byte, error)
 }
 
-func NewAddRepository(files action.Files, repository *pb.AptRepository, fetch func(ctx context.Context, url string) ([]byte, error)) *AddRepository {
+func NewAddRepository(files host.Files, repository *pb.AptRepository, fetch func(ctx context.Context, url string) ([]byte, error)) *AddRepository {
 	return &AddRepository{files: files, repository: repository, fetch: fetch}
 }
 
@@ -73,11 +74,11 @@ func (a *AddRepository) Apply(ctx context.Context) error {
 
 // RemoveRepository takes a repository out of the sources of apt together with its key.
 type RemoveRepository struct {
-	files action.Files
+	files host.Files
 	name  string
 }
 
-func NewRemoveRepository(files action.Files, name string) *RemoveRepository {
+func NewRemoveRepository(files host.Files, name string) *RemoveRepository {
 	return &RemoveRepository{files: files, name: name}
 }
 

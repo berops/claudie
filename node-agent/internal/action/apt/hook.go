@@ -5,6 +5,7 @@ import (
 
 	"github.com/berops/claudie/node-agent/internal/action"
 	"github.com/berops/claudie/node-agent/internal/file"
+	"github.com/berops/claudie/node-agent/internal/host"
 )
 
 const confDir = "/etc/apt/apt.conf.d"
@@ -22,10 +23,10 @@ var (
 
 // DisableHooks removes the hooks the distribution ships in the configuration of apt.
 type DisableHooks struct {
-	files action.Files
+	files host.Files
 }
 
-func NewDisableHooks(files action.Files) *DisableHooks {
+func NewDisableHooks(files host.Files) *DisableHooks {
 	return &DisableHooks{files: files}
 }
 

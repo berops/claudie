@@ -1,0 +1,6 @@
+{{ if . -}}
+blacklist {
+{{ range . }}    devnode {{ printf "%q" . }}
+{{ end -}}
+}
+{{ end -}}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/berops/claudie/node-agent/internal/action"
 	"github.com/berops/claudie/node-agent/internal/file"
+	"github.com/berops/claudie/node-agent/internal/host"
 )
 
 const optionsPath = confDir + "/zzz-claudie.conf"
@@ -21,11 +22,11 @@ var (
 
 // SetOptions keeps the apt options of the spec in their own file, no options means no file.
 type SetOptions struct {
-	files   action.Files
+	files   host.Files
 	options map[string]string
 }
 
-func NewSetOptions(files action.Files, options map[string]string) *SetOptions {
+func NewSetOptions(files host.Files, options map[string]string) *SetOptions {
 	return &SetOptions{files: files, options: options}
 }
 

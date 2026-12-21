@@ -8,6 +8,7 @@ import (
 
 	"github.com/berops/claudie/node-agent/internal/action"
 	"github.com/berops/claudie/node-agent/internal/facts"
+	"github.com/berops/claudie/node-agent/internal/host"
 	pb "github.com/berops/claudie/proto/pb/spec/nodeagent"
 )
 
@@ -23,11 +24,11 @@ var (
 
 // Install installs the packages in one apt run, so apt resolves their dependencies together.
 type Install struct {
-	commands action.Commands
+	commands host.Commands
 	packages []*pb.AptPackage
 }
 
-func NewInstall(commands action.Commands, packages []*pb.AptPackage) *Install {
+func NewInstall(commands host.Commands, packages []*pb.AptPackage) *Install {
 	return &Install{commands: commands, packages: packages}
 }
 
@@ -61,11 +62,11 @@ func (i *Install) Apply(ctx context.Context) error {
 
 // Uninstall removes the packages in one apt run.
 type Uninstall struct {
-	commands action.Commands
+	commands host.Commands
 	names    []string
 }
 
-func NewUninstall(commands action.Commands, names []string) *Uninstall {
+func NewUninstall(commands host.Commands, names []string) *Uninstall {
 	return &Uninstall{commands: commands, names: names}
 }
 
@@ -93,11 +94,11 @@ func (u *Uninstall) Apply(ctx context.Context) error {
 
 // Hold stops apt from upgrading the packages the spec holds.
 type Hold struct {
-	commands action.Commands
+	commands host.Commands
 	packages []*pb.AptPackage
 }
 
-func NewHold(commands action.Commands, packages []*pb.AptPackage) *Hold {
+func NewHold(commands host.Commands, packages []*pb.AptPackage) *Hold {
 	return &Hold{commands: commands, packages: packages}
 }
 
@@ -123,11 +124,11 @@ func (h *Hold) Apply(ctx context.Context) error {
 
 // Unhold lets apt upgrade the packages the spec does not hold.
 type Unhold struct {
-	commands action.Commands
+	commands host.Commands
 	packages []*pb.AptPackage
 }
 
-func NewUnhold(commands action.Commands, packages []*pb.AptPackage) *Unhold {
+func NewUnhold(commands host.Commands, packages []*pb.AptPackage) *Unhold {
 	return &Unhold{commands: commands, packages: packages}
 }
 

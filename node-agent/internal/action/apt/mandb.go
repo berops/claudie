@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/berops/claudie/node-agent/internal/action"
+	"github.com/berops/claudie/node-agent/internal/host"
 )
 
 var _ action.Action = (*DisableManDBAutoUpdate)(nil)
@@ -12,10 +13,10 @@ const manDBAutoUpdate = "/var/lib/man-db/auto-update"
 
 // DisableManDBAutoUpdate stops dpkg from rebuilding the man page index after every package run.
 type DisableManDBAutoUpdate struct {
-	host action.Host
+	host host.Host
 }
 
-func NewDisableManDBAutoUpdate(host action.Host) *DisableManDBAutoUpdate {
+func NewDisableManDBAutoUpdate(host host.Host) *DisableManDBAutoUpdate {
 	return &DisableManDBAutoUpdate{host: host}
 }
 

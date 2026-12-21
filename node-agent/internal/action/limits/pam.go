@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/berops/claudie/node-agent/internal/action"
+	"github.com/berops/claudie/node-agent/internal/host"
 )
 
 const pamLimits = "session required pam_limits.so"
@@ -20,11 +21,11 @@ var (
 // EnablePamLimits makes PAM apply the limits of SetSessionNofile to every session, no limit means
 // nothing to apply. Nothing takes the line out again: the files belong to the distribution.
 type EnablePamLimits struct {
-	files  action.Files
+	files  host.Files
 	nofile uint64
 }
 
-func NewEnablePamLimits(files action.Files, nofile uint64) *EnablePamLimits {
+func NewEnablePamLimits(files host.Files, nofile uint64) *EnablePamLimits {
 	return &EnablePamLimits{files: files, nofile: nofile}
 }
 

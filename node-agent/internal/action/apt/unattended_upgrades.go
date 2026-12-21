@@ -9,6 +9,7 @@ import (
 
 	"github.com/berops/claudie/node-agent/internal/action"
 	"github.com/berops/claudie/node-agent/internal/file"
+	"github.com/berops/claudie/node-agent/internal/host"
 	pb "github.com/berops/claudie/proto/pb/spec/nodeagent"
 )
 
@@ -41,11 +42,11 @@ var (
 // SetUnattendedUpgradeSchedule keeps the schedule in a drop-in of every apt timer, no schedule
 // means no drop-ins. The timers pick it up with RestartUnattendedUpgradeTimers.
 type SetUnattendedUpgradeSchedule struct {
-	files    action.Files
+	files    host.Files
 	schedule *pb.AptUnattendedUpgrades
 }
 
-func NewSetUnattendedUpgradeSchedule(files action.Files, schedule *pb.AptUnattendedUpgrades) *SetUnattendedUpgradeSchedule {
+func NewSetUnattendedUpgradeSchedule(files host.Files, schedule *pb.AptUnattendedUpgrades) *SetUnattendedUpgradeSchedule {
 	return &SetUnattendedUpgradeSchedule{files: files, schedule: schedule}
 }
 
@@ -62,11 +63,11 @@ func (s *SetUnattendedUpgradeSchedule) Apply(context.Context) error {
 // RestartUnattendedUpgradeTimers makes the timers follow their drop-ins, once for every change
 // of them.
 type RestartUnattendedUpgradeTimers struct {
-	host    action.Host
+	host    host.Host
 	trigger action.Trigger
 }
 
-func NewRestartUnattendedUpgradeTimers(host action.Host) *RestartUnattendedUpgradeTimers {
+func NewRestartUnattendedUpgradeTimers(host host.Host) *RestartUnattendedUpgradeTimers {
 	return &RestartUnattendedUpgradeTimers{host: host, trigger: action.NewTrigger(host, "apt-unattended-upgrade-timers", timerDropIns...)}
 }
 
@@ -86,11 +87,11 @@ func (r *RestartUnattendedUpgradeTimers) Apply(ctx context.Context) error {
 // drop-ins, so they don't hold the dpkg lock while the agent configures the node. Checking for
 // running upgrades instead would stop every unattended upgrade at the next drift check.
 type StopUnattendedUpgrades struct {
-	host    action.Host
+	host    host.Host
 	trigger action.Trigger
 }
 
-func NewStopUnattendedUpgrades(host action.Host) *StopUnattendedUpgrades {
+func NewStopUnattendedUpgrades(host host.Host) *StopUnattendedUpgrades {
 	return &StopUnattendedUpgrades{host: host, trigger: action.NewTrigger(host, "apt-unattended-upgrades-stop", timerDropIns...)}
 }
 

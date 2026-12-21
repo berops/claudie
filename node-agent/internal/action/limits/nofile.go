@@ -6,6 +6,7 @@ import (
 
 	"github.com/berops/claudie/node-agent/internal/action"
 	"github.com/berops/claudie/node-agent/internal/file"
+	"github.com/berops/claudie/node-agent/internal/host"
 )
 
 const nofilePath = "/etc/security/limits.d/99-claudie.conf"
@@ -22,11 +23,11 @@ var (
 // SetSessionNofile keeps the open files limit of the sessions PAM opens, e.g. SSH logins and cron
 // jobs, in its own file, no limit means no file.
 type SetSessionNofile struct {
-	files  action.Files
+	files  host.Files
 	nofile uint64
 }
 
-func NewSetSessionNofile(files action.Files, nofile uint64) *SetSessionNofile {
+func NewSetSessionNofile(files host.Files, nofile uint64) *SetSessionNofile {
 	return &SetSessionNofile{files: files, nofile: nofile}
 }
 
