@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/berops/claudie/node-agent/internal/action"
+	"github.com/berops/claudie/node-agent/internal/file"
 	"github.com/berops/claudie/node-agent/internal/host"
 )
 
@@ -68,10 +69,6 @@ func (e *EnablePamLimits) isEnabled(path string) (bool, error) {
 }
 
 func (e *EnablePamLimits) enable(path string) error {
-	info, err := e.files.Stat(path)
-	if err != nil {
-		return err
-	}
 	content, err := e.files.ReadFile(path)
 	if err != nil {
 		return err
@@ -80,5 +77,5 @@ func (e *EnablePamLimits) enable(path string) error {
 		content = append(content, '\n')
 	}
 	content = append(content, pamLimits+"\n"...)
-	return e.files.WriteFile(path, content, info.Mode().Perm())
+	return file.Rewrite(e.files, path, content)
 }
