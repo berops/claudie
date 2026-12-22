@@ -1,13 +1,19 @@
 # Sponsors ❤️
 <table>
   <tr>
-    <td align="center" valign="middle">
-      <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer"><img src="https://spinthat.ai/icon.svg" width="48px" align="middle" alt="Spinthat logo"/> <img src="sponsors/spinthat.svg" height="31px" align="middle" alt="spinthat"/></a>
+    <td align="center" valign="middle" nowrap>
+      <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer">
+          <img src="sponsors/spinthat-icon.svg" width="64px" align="middle" alt="Spinthat logo"/>
+          <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="sponsors/spinthat-white.svg">
+              <img src="sponsors/spinthat.svg" height="42px" align="middle" alt="spinthat"/>
+          </picture>
+      </a>
     </td>
     <td>
-       European AI inference provider. Bring your own model, we\'ll bring the GPUs.
-      Deploy your model in a few clicks behind an OpenAI-compatible API. It's GDPR-safe, hosted in Europe, and scales to zero, so you pay only for the GPU hours you use.
-      <b>Try it now at <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer">spinthat.ai.</a></b>
+      A European AI inference provider. Bring your own model. We'll bring the GPUs.
+      Deploy your model in a few clicks behind an OpenAI-compatible API. It is GDPR-safe and hosted in Europe, and it scales to zero, so you pay only for the GPU hours you use.
+      <b>Try it now at <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer">spinthat.ai</a>.</b>
     </td>
   </tr>
 </table>
