@@ -2,14 +2,8 @@
 <table>
   <tr>
     <td width="35%" align="center" valign="middle">
-      <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer">
-          <!-- The icon file has blank space above and below it, because GitHub strips vspace. -->
-          <img src="sponsors/spinthat-icon.svg" width="64px" hspace="10" align="middle" alt="Spinthat logo"/>
-          <picture>
-              <source media="(prefers-color-scheme: dark)" srcset="sponsors/spinthat-white.svg">
-              <img src="sponsors/spinthat.svg" height="42px" align="middle" alt="spinthat"/>
-          </picture>
-      </a>
+      <!-- No whitespace inside the link: GitHub underlines it. The icon file has blank space above and below it, because GitHub strips vspace. -->
+      <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer"><img src="sponsors/spinthat-icon.svg" width="64px" hspace="12" align="middle" alt="Spinthat logo"/><picture><source media="(prefers-color-scheme: dark)" srcset="sponsors/spinthat-white.svg"><img src="sponsors/spinthat.svg" height="42px" align="middle" alt="spinthat"/></picture></a>
     </td>
     <td>
       A European AI inference provider. Bring your own model. We'll bring the GPUs.
