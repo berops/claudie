@@ -1,7 +1,7 @@
-# Sponsors ❤️
+## Sponsors ❤️
 <table>
   <tr>
-    <td align="center" valign="middle" nowrap>
+    <td width="35%" align="center" valign="middle">
       <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer">
           <img src="sponsors/spinthat-icon.svg" width="64px" align="middle" alt="Spinthat logo"/>
           <picture>
@@ -17,8 +17,6 @@
     </td>
   </tr>
 </table>
-Interested in sponsoring Claudie? Reach out at <a href="mailto:info@berops.com?subject=Sponsoring%20Claudie">info@berops.com</a>.
-
 
 <h4 align="center">
   <a href="https://claudie.io" target="_blank" rel="noopener noreferrer">
