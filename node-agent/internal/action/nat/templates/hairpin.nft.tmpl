@@ -1,0 +1,10 @@
+add table ip {{ .Table }}
+flush table ip {{ .Table }}
+table ip {{ .Table }} {
+	chain output {
+		type nat hook output priority -100; policy accept;
+{{- range .Peers }}
+		ip daddr {{ .GetPublicIps.GetV4 }} dnat to {{ .GetLanIps.GetV4 }}
+{{- end }}
+	}
+}
