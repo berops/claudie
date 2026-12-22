@@ -3,7 +3,8 @@
   <tr>
     <td width="35%" align="center" valign="middle">
       <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer">
-          <img src="sponsors/spinthat-icon.svg" width="64px" align="middle" alt="Spinthat logo"/>
+          <!-- The icon file has blank space above and below it, because GitHub strips vspace. -->
+          <img src="sponsors/spinthat-icon.svg" width="64px" hspace="10" align="middle" alt="Spinthat logo"/>
           <picture>
               <source media="(prefers-color-scheme: dark)" srcset="sponsors/spinthat-white.svg">
               <img src="sponsors/spinthat.svg" height="42px" align="middle" alt="spinthat"/>
