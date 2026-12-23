@@ -1,18 +1,3 @@
-## Sponsors ❤️
-<table>
-  <tr>
-    <td width="35%" align="center" valign="middle">
-      <!-- No whitespace inside the link: GitHub underlines it. The icon file has blank space above and below it, because GitHub strips vspace. -->
-      <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer"><img src="sponsors/spinthat-icon.svg" width="64px" hspace="12" align="middle" alt="Spinthat logo"/><picture><source media="(prefers-color-scheme: dark)" srcset="sponsors/spinthat-white.svg"><img src="sponsors/spinthat.svg" height="42px" align="middle" alt="spinthat"/></picture></a>
-    </td>
-    <td>
-      A European AI inference provider. Bring your own model. We'll bring the GPUs.
-      Deploy your model in a few clicks behind an OpenAI-compatible API. It is GDPR-safe and hosted in Europe, and it scales to zero, so you pay only for the GPU hours you use.
-      <b>Try it now at <a href="https://spinthat.ai" target="_blank" rel="noopener noreferrer">spinthat.ai</a>.</b>
-    </td>
-  </tr>
-</table>
-
 <h4 align="center">
   <a href="https://claudie.io" target="_blank" rel="noopener noreferrer">
   <img src="https://raw.githubusercontent.com/berops/claudie/17480b6cb809fe795d454588af18355c7543f37e/docs/logo%20claudie_blue_no_BG.svg" width="250px" alt="Claudie logo"/>
