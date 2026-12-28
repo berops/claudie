@@ -343,16 +343,23 @@ func (d *Deleter) deleteFromEtcd(logger zerolog.Logger, kc kubectl.Kubectl, node
 }
 
 // findEtcdMember returns the etcd member that belongs to the node. A member is
-// matched by its name, or by the host of one of its peer URLs being the private
-// IP of the node. The second form is needed for a learner that was added by
-// kubeadm but whose etcd never started, as such a member has no name.
+// matched by its name. A learner that was added by kubeadm but whose etcd never
+// started has no name, only such members are matched by the host of a peer URL
+// being the private IP of the node, so that a started member of another node is
+// never returned.
 func findEtcdMember(list etcdMemberList, node NodeInfo) (etcdMember, bool) {
 	for _, member := range list.Members {
 		if node.K8sName == member.Name {
 			return member, true
 		}
+	}
 
-		if node.Private == "" {
+	if node.Private == "" {
+		return etcdMember{}, false
+	}
+
+	for _, member := range list.Members {
+		if member.Name != "" {
 			continue
 		}
 
