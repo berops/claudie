@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.2 AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5 AS build
 
 ARG TARGETARCH
 
@@ -29,7 +29,7 @@ RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build
 FROM alpine:latest as certs
 RUN apk --update add ca-certificates
 
-FROM docker.io/library/alpine:3.24
+FROM docker.io/library/alpine:3.25
 #Add repository label
 LABEL org.opencontainers.image.source="https://github.com/berops/claudie"
 #Add base image name as a label
